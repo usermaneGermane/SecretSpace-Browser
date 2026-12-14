@@ -6,9 +6,9 @@ the browser, no server in between: the extension talks only to the running
 app, through the browser's *native messaging*, and passwords never leave the
 PC.
 
-Status: **step 1 of 3 (fill)**. Step 2 (save and update) comes before the
-desktop apps' 5.2.0 release; step 3 puts it in the browsers' stores. Until
-then it is loaded by hand. The design and the owner's decisions:
+Status: **steps 1 (fill) and 2 (save and update) of 3**, for the desktop
+apps' 5.2.0 release; step 3 puts it in the browsers' stores. Until then it
+is loaded by hand. The design and the owner's decisions:
 `DESIGN-BROWSER.md` beside the SecretSpace projects.
 
 ## How it fits together
@@ -42,7 +42,9 @@ page -- content.js (the icon, the list, the fill)
 - **Questions.** `list` (names and usernames for the frame's site, no
   secrets), `fill` (one entry's username and password, for that site),
   `fill_otp` (one entry's 2FA code: the app asks the master password every
-  time), `status`.
+  time), `status`; for saving: `known` (the site's entries, each with a
+  one-time HMAC check of its password, never the password; nothing when the
+  app is locked), `save` and `update` (the app's own window confirms).
 
 ## The rules it keeps
 
@@ -58,6 +60,20 @@ page -- content.js (the icon, the list, the fill)
 - The icon and its list live in a closed shadow root in the top layer; a
   click counts only if it is a real one (`isTrusted`) on an element that is
   visible and not covered or made see-through by the page.
+- **Save and update.** When the user sends a login form (a real submit,
+  click or Enter; visible fields only), the content script hands the
+  username and password, or the current and new password of a change form,
+  to the background with the frame's address as the browser gives it. The
+  background keeps them in `storage.session` (memory only, not readable by
+  content scripts) for at most 5 minutes, and decides with `known`: nothing
+  when it is the login SecretSpace just filled or one it already has; an
+  update when the username (or, on a change form, the current password)
+  belongs to one of the site's entries; else a save. It shows a badge on the
+  toolbar button; the offer is in the extension's own window ("Save this
+  login for …?" / "Update the password of …?"), never in the page. Nothing
+  goes to the app before Save or Update there, and the app then shows its
+  own window (vault, name, username; which entry), unlocking first if it
+  must. Only vaults the user may change, only entries of the same site.
 - **Limit:** no wall against malware that already runs as the user.
 
 ## Build and load by hand
@@ -95,7 +111,12 @@ node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
   pairing with the same code on both sides, no fill on load, the icon
   filling the right site and not a hidden field, nothing for another site or
   another site's frame, the master password asked for every 2FA code (and a
-  wrong one refused), the toolbar window's fill, and the fill log. The
+  wrong one refused), the toolbar window's fill, and the fill log; then
+  save and update: no offer for a login just filled or already saved, a new
+  login offered (badge, the popup's Save), saved in the vault the app's
+  window picked, with its change-log line and no value in it; a known
+  username with a new password and a password change form offered as an
+  update of the right entry; another site's change never an update. The
   helper is registered for that browser only (Windows:
   `HKCU\Software\Chromium\NativeMessagingHosts\…`, which only Chromium
   builds read; removed again) and screenshots go to `tests/e2e/out/`.

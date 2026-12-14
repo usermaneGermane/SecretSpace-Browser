@@ -40,3 +40,7 @@ button.quiet.danger { color: var(--danger); }
 .sub { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .error { color: var(--danger); }
+.offer { background: var(--card); border-radius: 8px; padding: 10px 12px; margin: 4px 0 10px; }
+.offer .title { font-weight: 600; margin: 0 0 4px; }
+.offer .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.done { color: var(--green); }

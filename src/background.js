@@ -208,7 +208,15 @@ async function handle(msg, sender) {
       return { error: "refused", message: "Not a web page." };
     }
     if (msg.cmd === "list") return ask({ type: "list", origin: sender.url });
-    return ask({ type: msg.otp ? "fill_otp" : "fill", origin: sender.url, ref: msg.ref });
+    const reply = await ask({ type: msg.otp ? "fill_otp" : "fill", origin: sender.url, ref: msg.ref });
+    if (reply.ok && !msg.otp) await noteFilled(sender.tab.id, sender.url, reply.password);
+    return reply;
+  }
+  if (msg.cmd === "captured") {
+    if (!sender.tab || !isWebPage(sender.url) || fromExtension(sender)) {
+      return { error: "refused", message: "Not a web page." };
+    }
+    return captured(msg, sender.tab.id, sender.url);
   }
   if (!fromExtension(sender)) return { error: "refused", message: "Not understood." };
   switch (msg.cmd) {
@@ -235,6 +243,7 @@ async function handle(msg, sender) {
       }
       const reply = await ask({ type: msg.otp ? "fill_otp" : "fill", origin: tab.url, ref: msg.ref });
       if (!reply.ok) return reply;
+      if (!msg.otp) await noteFilled(tab.id, tab.url, reply.password);
       try {
         return await api.tabs.sendMessage(tab.id, {
           cmd: "fill-in", origin: originOf(tab.url), otp: !!msg.otp,
@@ -244,10 +253,132 @@ async function handle(msg, sender) {
         return { error: "refused", message: "This page cannot be filled. Reload it and try again." };
       }
     }
+    case "offer": {
+      const tab = await activeTab();
+      const offer = tab && await offerFor(tab.id);
+      if (!offer) return { ok: true, offer: null };
+      // Never the password: the window shows dots.
+      return { ok: true, tabId: tab.id, offer: { kind: offer.kind, site: offer.site,
+        username: offer.username, entry: offer.entry || "" } };
+    }
+    case "offer-accept":
+      return acceptOffer(msg.tabId);
+    case "offer-dismiss":
+      await dropOffer(msg.tabId);
+      return { ok: true };
     default:
       return { error: "refused", message: "Not understood." };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Step 2: offer to save or update a login the user sent. What was typed is
+// kept only in storage.session (memory, never on disk, not readable by
+// content scripts) for OFFER_MS, and goes to the app only when the user
+// presses Save or Update in this extension's own window.
+// ---------------------------------------------------------------------------
+const OFFER_MS = 5 * 60 * 1000;
+const session = api.storage.session;
+
+async function sha256hex(text) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function noteFilled(tabId, url, password) {
+  if (!password) return;
+  await session.set({ [`filled:${tabId}`]: { hash: await sha256hex(`${originOf(url)}\n${password}`),
+    at: Date.now() } });
+}
+
+async function justFilled(tabId, url, password) {
+  const key = `filled:${tabId}`;
+  const found = (await session.get(key))[key];
+  if (!found || Date.now() - found.at > OFFER_MS) return false;
+  return found.hash === await sha256hex(`${originOf(url)}\n${password}`);
+}
+
+async function offerFor(tabId) {
+  const key = `offer:${tabId}`;
+  const offer = (await session.get(key))[key];
+  if (offer && Date.now() - offer.at > OFFER_MS) {
+    await dropOffer(tabId);
+    return null;
+  }
+  return offer || null;
+}
+
+async function dropOffer(tabId) {
+  await session.remove(`offer:${tabId}`);
+  try {
+    await api.action.setBadgeText({ tabId, text: "" });
+    await api.action.setTitle({ tabId, title: "SecretSpace" });
+  } catch (e) { /* the tab is gone */ }
+}
+
+async function decide(msg, origin) {
+  // What the app knows of the site: names, usernames, and a check of each
+  // password that only says "the same" or not. Locked: nothing, no prompt.
+  const known = await ask({ type: "known", origin });
+  if (known.error === "not_paired" || known.error === "no_host") return null;
+  const entries = (known.ok && known.entries) || [];
+  // Locked (or not open): the app decides when the user says yes.
+  if (msg.change && !entries.length && known.locked !== false) return { kind: "update", ref: null, entry: "" };
+  const same = [];
+  for (const e of entries) {
+    if (await S.passwordCheck(e.salt, msg.password) === e.check) same.push(e);
+  }
+  if (msg.change) {
+    if (same.length) return null;                 // the new one is saved already
+    const writable = entries.filter((e) => e.writable);
+    let target = null;
+    for (const e of writable) {
+      if (msg.old && await S.passwordCheck(e.salt, msg.old) === e.check) { target = e; break; }
+    }
+    target = target || writable.find((e) => msg.username && e.username === msg.username) ||
+      (writable.length === 1 ? writable[0] : null);
+    if (target) return { kind: "update", ref: target.ref, entry: target.name };
+    return writable.length ? { kind: "update", ref: null, entry: "" } : { kind: "save" };
+  }
+  if (same.some((e) => e.username === msg.username || !msg.username)) return null;
+  const mine = entries.find((e) => e.writable && msg.username && e.username === msg.username);
+  if (mine) return { kind: "update", ref: mine.ref, entry: mine.name };
+  return { kind: "save" };
+}
+
+async function captured(msg, tabId, url) {
+  const password = typeof msg.password === "string" ? msg.password : "";
+  if (!password || password.length > 4096) return { ok: true };
+  const username = typeof msg.username === "string" ? msg.username.slice(0, 500) : "";
+  if (!msg.change && await justFilled(tabId, url, password)) return { ok: true, offer: null };
+  const what = await decide({ change: !!msg.change, username, password,
+    old: typeof msg.old === "string" ? msg.old : "" }, url);
+  if (!what) return { ok: true, offer: null };
+  const site = new URL(url).host;
+  await session.set({ [`offer:${tabId}`]: Object.assign(what, {
+    origin: originOf(url), url, site, username, password, at: Date.now() }) });
+  await api.action.setBadgeBackgroundColor({ tabId, color: "#2EA86B" });
+  await api.action.setBadgeText({ tabId, text: what.kind === "update" ? "↻" : "+" });
+  await api.action.setTitle({ tabId, title: what.kind === "update"
+    ? `SecretSpace: update the password for ${site}?` : `SecretSpace: save this login for ${site}?` });
+  return { ok: true, offer: what.kind };
+}
+
+async function acceptOffer(tabId) {
+  const offer = await offerFor(tabId);
+  if (!offer) return { error: "refused", message: "There is nothing to save any more." };
+  const reply = offer.kind === "update"
+    ? await ask({ type: "update", origin: offer.url, ref: offer.ref, username: offer.username,
+      password: offer.password })
+    : await ask({ type: "save", origin: offer.url, username: offer.username,
+      password: offer.password, name: offer.site.replace(/^www\./, "").replace(/:\d+$/, "") });
+  if (reply.ok || /cancelled/.test(reply.message || "")) await dropOffer(tabId);
+  return reply;
+}
+
+api.tabs.onRemoved.addListener((tabId) => {
+  session.remove([`offer:${tabId}`, `filled:${tabId}`]).catch(() => {});
+});
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   handle(msg, sender).then(sendResponse, (e) => sendResponse({
@@ -255,5 +386,3 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;                                    // answers later
 });
 
-// Step 2 (save and update) will listen here for the content script's
-// "a login was submitted" and ask the app through its own popup window.

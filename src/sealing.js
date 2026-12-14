@@ -89,8 +89,17 @@
     return JSON.parse(dec.decode(raw));
   }
 
+  // The app's one-time check of a stored password (its "known" answer):
+  // HMAC-SHA256 under a random key, hex. Says "the same" or not, nothing more.
+  async function passwordCheck(saltB64, password) {
+    const key = await subtle.importKey("raw", unb64(saltB64), { name: "HMAC", hash: "SHA-256" },
+      false, ["sign"]);
+    const sig = new Uint8Array(await subtle.sign("HMAC", key, enc.encode(password)));
+    return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   root.SecretSpaceSealing = {
     b64, unb64, concat, newKeyPair, pairingCode, channelKey, requestAad, replyAad,
-    seal, unseal,
+    seal, unseal, passwordCheck,
   };
 })(globalThis);

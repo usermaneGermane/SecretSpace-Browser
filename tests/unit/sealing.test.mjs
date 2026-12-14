@@ -48,3 +48,9 @@ test("base64 both ways", () => {
   const bytes = new Uint8Array(70000).map((_, i) => i % 256);
   assert.deepEqual(S.unb64(S.b64(bytes)), bytes);
 });
+
+test("the password check is the app's", async () => {
+  const c = V.password_check;
+  assert.equal(await S.passwordCheck(c.salt, c.password), c.check);
+  assert.notEqual(await S.passwordCheck(c.salt, c.password + "x"), c.check);
+});

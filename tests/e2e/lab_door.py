@@ -14,11 +14,16 @@ secret}. Ends when its stdin closes.
 The script for the app's windows: pairing is allowed after 1.5 s (time for
 the test to read the code the extension shows); the master password asked
 for a 2FA code is "typed" from the control file ({"password": ...}), so the
-test can type a wrong one. Every ask and every fill-log line is written to
-the events file, one JSON object per line, never a secret.
+test can type a wrong one. The save window saves into the vault the control
+file names ({"save_vault": "Work"}) under the suggested name; the update
+window takes the entry the app pre-picked. A vault is written the app's way
+(change log, then the file). Every ask, every fill-log line and every write
+is written to the events file, one JSON object per line, never a secret (a
+written entry's password only as the first 12 hex digits of its SHA-256).
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -41,6 +46,7 @@ def main():
 
     import account_crypto
     import accounts
+    import changelog
     import browser_access
     import browser_register
     import local_door
@@ -58,7 +64,10 @@ def main():
     vault.archive_account(mine, mine["accounts"][1]["id"])
     vault.add_account(mine, "Mail", "alice@mail", "mail-secret",
                       url="http://mail.localhost")
-    vaults = {acc.personal_id: mine}
+    work = acc.create_vault("Work").hex
+    vaults = {acc.personal_id: mine, work: {"accounts": []}}
+    for vault_id, data in vaults.items():
+        acc.vault_file(vault_id).save(data)
     lock = threading.Lock()
 
     def event(**what):
@@ -90,6 +99,47 @@ def main():
             right = acc.check_password(typed)
             event(ask="password", text=text, right=right)
             return right
+
+        def _control(self):
+            try:
+                with open(args.control, encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return {}
+
+        def ask_save(self, browser, site, proposal):
+            event(ask="save", browser=browser, site=site,
+                  proposal={k: proposal[k] for k in ("name", "username",
+                                                     "url", "twins")},
+                  vaults=[name for _, name in proposal["vaults"]])
+            wanted = self._control().get("save_vault")
+            vault_id = next((v for v, name in proposal["vaults"]
+                             if name == wanted), proposal["vault"])
+            return {"vault": vault_id, "name": proposal["name"],
+                    "username": proposal["username"]}
+
+        def ask_update(self, browser, site, entries, preferred):
+            event(ask="update", browser=browser, site=site,
+                  entries=[[e["name"], e["username"], e["vault"]]
+                           for e in entries],
+                  preferred=next(e["name"] for e in entries
+                                 if e["ref"] == preferred))
+            return preferred
+
+        def write(self, vault_id):
+            file = acc.vault_file(vault_id)
+            data = vaults[vault_id]
+            before = file.load() if file.has_file else {"accounts": []}
+            changelog.record(data, before, acc.username, acc.keyset,
+                             file.hex, file.fmt)
+            file.save(data)
+            line = dict(changelog.lines_of(data)[-1])
+            line.pop("sig", None)
+            event(wrote=file.name, change=line, entries=[
+                [e["site"], e["username"], e.get("url", ""),
+                 hashlib.sha256(e["password"].encode()).hexdigest()[:12]]
+                for e in vault.active_accounts(file.load())])
+            return True
 
         def changed(self):
             lines = browser_access.read_log(acc)

@@ -78,9 +78,48 @@ function unpairButton() {
     onclick: async () => { await send({ cmd: "unpair" }); start(); } });
 }
 
+// Step 2: a login this tab sent, offered to save or update. Only here, in
+// the extension's own window: nothing goes to the app before Save/Update.
+async function offerBox() {
+  const found = await send({ cmd: "offer" });
+  if (!found || !found.offer) return null;
+  const o = found.offer;
+  const box = el("div", { className: "offer", id: "offer" });
+  if (o.kind === "update") {
+    box.append(el("p", { className: "title", textContent: o.entry
+      ? `Update the password of “${o.entry}”?` : `Update a password for ${o.site}?` }));
+  } else {
+    box.append(el("p", { className: "title", textContent: `Save this login for ${o.site}?` }));
+  }
+  box.append(el("p", { className: "muted", textContent:
+    `${o.username || "(no username)"} · password ••••••••` }));
+  const yes = el("button", { className: "primary", id: "offer-yes",
+    textContent: o.kind === "update" ? "Update" : "Save" });
+  const no = el("button", { className: "quiet", id: "offer-no", textContent: "Not now" });
+  yes.onclick = async () => {
+    box.replaceChildren(el("p", { className: "muted",
+      textContent: "Confirm it in SecretSpace…" }));
+    const reply = await send({ cmd: "offer-accept", tabId: found.tabId });
+    box.replaceChildren(el("p", { className: reply.ok ? "done" : "error", id: "offer-result",
+      textContent: reply.ok ? (o.kind === "update" ? `Updated: ${reply.name}` : `Saved: ${reply.name}`)
+        : (reply.message || "Not saved.") }));
+  };
+  no.onclick = async () => {
+    await send({ cmd: "offer-dismiss", tabId: found.tabId });
+    listForTab();
+  };
+  box.append(el("div", { className: "buttons" }, no, yes));
+  return box;
+}
+
 async function listForTab() {
   show(el("p", { className: "muted", textContent: "Asking SecretSpace…" }));
   foot(unpairButton());
+  const offer = await offerBox();
+  if (offer) {
+    show(offer);
+    return;
+  }
   const reply = await send({ cmd: "popup-list" });
   if (!reply.ok) {
     show(el("p", { className: reply.error === "no_page" ? "muted" : "error",

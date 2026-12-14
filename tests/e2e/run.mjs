@@ -15,7 +15,7 @@
 import { chromium } from "playwright-core";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { createHmac } from "node:crypto";
+import { createHmac, createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -298,6 +298,120 @@ async function main() {
       viaPopup.filled && viaPopup.filled.ok && pu === "alice@bank" && pp === "bank-secret-1",
       JSON.stringify(viaPopup.listed));
     await page.screenshot({ path: path.join(OUT, "popup-fill-after.png") });
+
+    // === Step 2: save and update ==========================================
+    const sha12 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+    const offerNow = () => worker.evaluate(async () => {
+      const sender = { id: chrome.runtime.id, url: chrome.runtime.getURL("popup.html") };
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const found = await handle({ cmd: "offer" }, sender);
+      return Object.assign({ badge: await chrome.action.getBadgeText({ tabId: tab.id }) }, found);
+    });
+    const writes = () => readEvents().filter((e) => e.wrote);
+    async function signIn(user, pass, host = "bank.localhost", fill = true) {
+      if (fill) {
+        await page.goto(site(host, "login.html"));
+        await page.fill("#username", user);
+        await page.fill("#password", pass);
+      }
+      await page.click("#signin");
+      await sleep(2500);
+    }
+    // The popup, in the same tab (its offer is the tab's): click its button.
+    async function acceptInPopup(shot) {
+      await page.goto(`chrome-extension://${id}/popup.html`);
+      await page.waitForSelector("#offer-yes", { timeout: 15000 });
+      await page.screenshot({ path: path.join(OUT, `${shot}-offer.png`) });
+      await page.click("#offer-yes");
+      const result = await (await page.waitForSelector("#offer-result", { timeout: 30000 })).textContent();
+      await page.screenshot({ path: path.join(OUT, `${shot}-done.png`) });
+      return result;
+    }
+
+    // The login just filled (by the toolbar window, above): nothing to offer.
+    await signIn("", "", "bank.localhost", false);
+    let offer = await offerNow();
+    check("save: no offer for the login SecretSpace just filled", offer.offer === null && !offer.badge,
+      JSON.stringify(offer));
+    // Typed by hand, but exactly what the entry has: nothing to offer.
+    await signIn("alice@bank", "bank-secret-1");
+    offer = await offerNow();
+    check("save: no offer for a login SecretSpace already has", offer.offer === null, JSON.stringify(offer));
+
+    // A new login: offered to save, in the extension's own window.
+    fs.writeFileSync(control, JSON.stringify({ password: "lab password, only for this test", save_vault: "Work" }));
+    const writesBefore = writes().length;
+    await signIn("newuser", "new-secret-9");
+    offer = await offerNow();
+    check("save: a new login is offered (badge + popup), without its password",
+      offer.offer && offer.offer.kind === "save" && offer.badge === "+" &&
+      !JSON.stringify(offer).includes("new-secret-9"), JSON.stringify(offer));
+    check("save: nothing goes to the app before the click", writes().length === writesBefore &&
+      !readEvents().some((e) => e.ask === "save"));
+    const saved = await acceptInPopup("save");
+    const saveAsk = readEvents().filter((e) => e.ask === "save").pop();
+    check("save: the app's window offers only vaults it may change",
+      saveAsk && JSON.stringify(saveAsk.vaults) === '["Personal","Work"]', JSON.stringify(saveAsk && saveAsk.vaults));
+    let wrote = writes().pop();
+    check("save: the entry is in the chosen vault, as typed",
+      /Saved/.test(saved) && wrote && wrote.wrote === "Work" && wrote.entries.some(([n, u, url, h]) =>
+        n === "bank.localhost" && u === "newuser" && url === `http://bank.localhost:${port}` &&
+        h === sha12("new-secret-9")), `${saved} ${JSON.stringify(wrote)}`);
+    check("save: the change log has the line, no value",
+      wrote && wrote.change.action === "added" && wrote.change.by === "lab" &&
+      !JSON.stringify(wrote).includes("new-secret-9"), JSON.stringify(wrote && wrote.change));
+    check("save: the badge is gone", !(await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      return chrome.action.getBadgeText({ tabId: tab.id });
+    })));
+
+    // The same username, another password: offered as an update of that entry.
+    await signIn("alice@bank", "changed-pass-2");
+    offer = await offerNow();
+    check("update: a known username with a new password is offered as an update",
+      offer.offer && offer.offer.kind === "update" && offer.offer.entry === "Bank", JSON.stringify(offer));
+    await acceptInPopup("update");
+    const upd = readEvents().filter((e) => e.ask === "update").pop();
+    check("update: only this site's entries are offered, the right one picked",
+      upd && upd.preferred === "Bank" && upd.entries.every(([n]) => /^(Bank|bank\.localhost)$/.test(n)) &&
+      !upd.entries.some(([n]) => n === "Mail"), JSON.stringify(upd));
+    wrote = writes().pop();
+    check("update: the entry has the new password",
+      wrote && wrote.wrote === "Personal" && wrote.entries.some(([n, u, , h]) =>
+        n === "Bank" && u === "alice@bank" && h === sha12("changed-pass-2")) &&
+      wrote.change.action === "edited" && JSON.stringify(wrote.change.fields) === '["password"]',
+      JSON.stringify(wrote && wrote.change));
+
+    // A password change form: the entry whose password was the current one.
+    await page.goto(site("bank.localhost", "change.html"));
+    await page.fill("#current", "new-secret-9");
+    await page.fill("#new1", "newer-secret-10");
+    await page.fill("#new2", "newer-secret-10");
+    await page.click("#go");
+    await sleep(2500);
+    offer = await offerNow();
+    check("update: a password change form is offered for the entry it changes",
+      offer.offer && offer.offer.kind === "update" && offer.offer.entry === "bank.localhost",
+      JSON.stringify(offer));
+    await acceptInPopup("change");
+    wrote = writes().pop();
+    check("update: the changed password is stored",
+      wrote && wrote.wrote === "Work" && wrote.entries.some(([n, u, , h]) =>
+        u === "newuser" && h === sha12("newer-secret-10")), JSON.stringify(wrote && wrote.entries));
+
+    // Another site's password change: never an update of the bank's entries.
+    const updatesBefore = readEvents().filter((e) => e.ask === "update").length;
+    await page.goto(site("evil.localhost", "change.html"));
+    await page.fill("#current", "newer-secret-10");
+    await page.fill("#new1", "stolen-1");
+    await page.fill("#new2", "stolen-1");
+    await page.click("#go");
+    await sleep(2500);
+    offer = await offerNow();
+    check("another site: its password change is never an update of this site's entries",
+      (!offer.offer || offer.offer.kind === "save") &&
+      readEvents().filter((e) => e.ask === "update").length === updatesBefore, JSON.stringify(offer));
+    await page.screenshot({ path: path.join(OUT, "evil-change.png") });
   } catch (e) {
     check("the run finished", false, e.stack || String(e));
   } finally {

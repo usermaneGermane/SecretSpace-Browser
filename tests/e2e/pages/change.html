@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Test password change</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 40px; background: #f4f5f7; }
+  form { background: #fff; padding: 24px; width: 360px; border-radius: 10px; box-shadow: 0 2px 8px #0002; }
+  label { display: block; margin: 12px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; }
+</style></head>
+<body>
+  <h1 id="site"></h1>
+  <form id="change" action="#" onsubmit="return false">
+    <label for="current">Current password</label>
+    <input id="current" name="current" type="password" autocomplete="current-password">
+    <label for="new1">New password</label>
+    <input id="new1" name="new1" type="password" autocomplete="new-password">
+    <label for="new2">New password again</label>
+    <input id="new2" name="new2" type="password" autocomplete="new-password">
+    <p><button type="submit" id="go">Change password</button></p>
+  </form>
+  <script>document.getElementById("site").textContent = location.host;</script>
+</body>
+</html>

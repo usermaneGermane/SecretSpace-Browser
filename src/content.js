@@ -342,6 +342,89 @@
     return false;
   });
 
-  // Step 2 (save and update) will watch for a login form being submitted
-  // here and tell the background, which asks in its own popup.
+  // -------------------------------------------------------------------------
+  // Step 2: a login, or a new password, being sent. Only what the user sent
+  // (a real submit, click or Enter), only visible fields. The background
+  // keeps it in memory for a few minutes and offers to save it in the
+  // extension's own window; nothing goes to the app before the user says so.
+  // -------------------------------------------------------------------------
+  let lastSent = "";
+  let lastSentAt = 0;
+
+  function typeOf(i) {
+    return (i.getAttribute("type") || "text").toLowerCase();
+  }
+
+  function scopeOf(el) {
+    return el.form || el.closest("form") || el.getRootNode();
+  }
+
+  function passwordsIn(scope) {
+    const list = scope instanceof HTMLFormElement ? Array.from(scope.elements)
+      : Array.from(scope.querySelectorAll("input"));
+    return list.filter((i) => i instanceof HTMLInputElement && typeOf(i) === "password" &&
+      i.value && visible(i));
+  }
+
+  // A form that changes a password: the current one and a new one (twice).
+  function changeOf(pws) {
+    const ac = (i) => (i.getAttribute("autocomplete") || "").toLowerCase();
+    let old = pws.find((i) => ac(i).includes("current-password"));
+    let fresh = pws.filter((i) => ac(i).includes("new-password"));
+    if (!old && !fresh.length) {
+      if (pws.length === 3) [old, ...fresh] = pws;
+      else if (pws.length === 2 && pws[0].value !== pws[1].value) [old, ...fresh] = pws;
+      else fresh = pws.length === 2 ? pws : [];
+    } else if (!fresh.length) {
+      fresh = pws.filter((i) => i !== old);
+    }
+    if (!fresh.length || fresh.some((i) => i.value !== fresh[0].value)) return null;
+    return { old: old ? old.value : "", fresh: fresh[0].value };
+  }
+
+  function sent(from) {
+    const scope = scopeOf(from);
+    const pws = passwordsIn(scope);
+    if (!pws.length) return;
+    let message;
+    const anchor = pws[0];
+    const userField = loginFields(anchor).username;
+    const username = userField && visible(userField) ? userField.value.trim() : "";
+    if (pws.length >= 2) {
+      const change = changeOf(pws);
+      if (!change) return;
+      message = { cmd: "captured", change: !!change.old, username,
+        password: change.fresh, old: change.old };
+    } else {
+      message = { cmd: "captured", change: false, username, password: anchor.value };
+    }
+    // The submit, the click and the Enter of one sign-in: once.
+    const key = `${message.username}\n${message.password}`;
+    if (key === lastSent && Date.now() - lastSentAt < 5000) return;
+    lastSent = key;
+    lastSentAt = Date.now();
+    api.runtime.sendMessage(message).catch(() => {});
+  }
+
+  function submitter(el) {
+    if (!(el instanceof Element)) return null;
+    const b = el.closest("button, input[type=submit], input[type=image]");
+    if (!b) return null;
+    const type = (b.getAttribute("type") || (b.tagName === "BUTTON" ? "submit" : "")).toLowerCase();
+    return ["submit", "image"].includes(type) ? b : null;
+  }
+
+  document.addEventListener("submit", (e) => {
+    if (e.isTrusted && e.target instanceof HTMLFormElement) sent(e.target);
+  }, true);
+  document.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    const b = submitter(e.composedPath()[0]);
+    if (b && b !== host) sent(b);
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!e.isTrusted || e.key !== "Enter") return;
+    const el = e.composedPath()[0];
+    if (el instanceof HTMLInputElement && el !== host && kind(el)) sent(el);
+  }, true);
 })();

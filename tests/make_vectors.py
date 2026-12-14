@@ -36,6 +36,12 @@ out = {
     "reply": reply,
     "reply_plain": {"ok": True, "username": "me", "password": "pässwörd"},
 }
+# The "known" answer's check of a stored password.
+import hmac                                               # noqa: E402
+salt = bytes(range(200, 232))
+out["password_check"] = {"salt": b.b64(salt), "password": "pässwörd",
+                         "check": hmac.new(salt, "pässwörd".encode(),
+                                           "sha256").hexdigest()}
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vectors.json")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     json.dump(out, f, indent=2, ensure_ascii=False)

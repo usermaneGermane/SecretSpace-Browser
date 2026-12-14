@@ -6,12 +6,17 @@
   "id": "c79c5a575b45367f77c45b65",
   "n": 7,
   "reply": {
-    "iv": "zT2HP0QSVgs38xit",
-    "ct": "CJfC/QUOymnJAa6E1cyvm2Ai9Y/oy876uW97H0PyWmDe6oR+cteMBNhZnmhyZ6RdPdTDDvQhzBLouJRtxFYL//gLUX6QJdCe+BkGkydZkx8="
+    "iv": "b0beS4yUC/VAmu7B",
+    "ct": "T5KpNGN9JvX6LgfVIBgduJMVckIDKmWgAqeNDvVF171vdYpsLLn2/XiiSGG7BuhCDLv9U+gxnUKSriu4vpdFgPKAXv6uEg3uVpQ8UfXkkmc="
   },
   "reply_plain": {
     "ok": true,
     "username": "me",
     "password": "pässwörd"
+  },
+  "password_check": {
+    "salt": "yMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5uc=",
+    "password": "pässwörd",
+    "check": "be8db4df42a1a6a62879fb590dc9137e2302790a31310babab2e444482de7edf"
   }
 }
