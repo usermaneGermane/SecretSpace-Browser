@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Test login</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 40px; background: #f4f5f7; }
+  form { background: #fff; padding: 24px; width: 360px; border-radius: 10px; box-shadow: 0 2px 8px #0002; }
+  label { display: block; margin: 12px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; }
+  .trap { position: absolute; left: 0; top: 0; opacity: 0; width: 200px; }
+</style></head>
+<body>
+  <h1 id="site"></h1>
+  <form id="login" action="#" onsubmit="return false">
+    <!-- An invisible password field: never filled. -->
+    <input class="trap" type="password" id="trap" name="trap" tabindex="-1">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    <p><button type="submit">Sign in</button></p>
+  </form>
+  <script>document.getElementById("site").textContent = location.host;</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "app_public": "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+  "ext_private_pkcs8": "MC4CAQAwBQYDK2VuBCIEIGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoOE",
+  "ext_public": "VxR2nRFr92Q2rnS8eT0sMK0ZA8WaxSc4BcfiaYtBDDY=",
+  "code": "6002",
+  "id": "c79c5a575b45367f77c45b65",
+  "n": 7,
+  "reply": {
+    "iv": "zT2HP0QSVgs38xit",
+    "ct": "CJfC/QUOymnJAa6E1cyvm2Ai9Y/oy876uW97H0PyWmDe6oR+cteMBNhZnmhyZ6RdPdTDDvQhzBLouJRtxFYL//gLUX6QJdCe+BkGkydZkx8="
+  },
+  "reply_plain": {
+    "ok": true,
+    "username": "me",
+    "password": "pässwörd"
+  }
+}

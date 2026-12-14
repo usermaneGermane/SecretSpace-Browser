@@ -1,0 +1,17 @@
+{
+  "name": "secretspace-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SecretSpace browser autofill: the extension for Chrome, Edge, Brave and Firefox",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build": "python build.py",
+    "test": "node --test tests/unit/sealing.test.mjs",
+    "lint:firefox": "web-ext lint --source-dir dist/firefox",
+    "e2e": "node tests/e2e/run.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0",
+    "web-ext": "10.10.0"
+  }
+}

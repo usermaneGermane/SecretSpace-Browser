@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Test 2FA</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 40px; background: #f4f5f7; }
+  form { background: #fff; padding: 24px; width: 360px; border-radius: 10px; box-shadow: 0 2px 8px #0002; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; }
+</style></head>
+<body>
+  <h1 id="site"></h1>
+  <form action="#" onsubmit="return false">
+    <label for="otp">Code from your authenticator app</label>
+    <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code">
+  </form>
+  <script>document.getElementById("site").textContent = location.host;</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>A page with another site's frame</title></head>
+<body style="font: 15px system-ui, sans-serif; margin: 40px">
+  <h1 id="site"></h1>
+  <p>The login form below is another site's (a cross-origin frame).</p>
+  <iframe id="other" width="480" height="420" style="border: 1px solid #ccc"></iframe>
+  <script>
+    document.getElementById("site").textContent = location.host;
+    const port = location.port ? ":" + location.port : "";
+    document.getElementById("other").src = "http://" + new URLSearchParams(location.search).get("frame") + port + "/login.html";
+  </script>
+</body>
+</html>
