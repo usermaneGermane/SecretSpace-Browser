@@ -95,10 +95,11 @@ python build.py --zip        # and a zip of each
 ## Tests
 
 ```
-npm install                  # playwright-core and web-ext, for the tests
+npm install                  # playwright-core, puppeteer-core and web-ext, for the tests
 npm test                     # the sealing against the app's (tests/vectors.json)
 npm run lint:firefox         # web-ext lint of dist/firefox
 node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
+node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>
 ```
 
 - `tests/vectors.json` comes from the app's own code:
@@ -120,9 +121,21 @@ node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
   helper is registered for that browser only (Windows:
   `HKCU\Software\Chromium\NativeMessagingHosts\…`, which only Chromium
   builds read; removed again) and screenshots go to `tests/e2e/out/`.
-- Firefox: `web-ext lint` (0 errors, 0 warnings) and a headless
-  `web-ext run` that installs it as a temporary add-on. Its native
-  messaging path is the same helper; not driven end to end yet.
+- **Firefox end to end** (`tests/e2e/run-firefox.mjs`,
+  `npm run e2e:firefox -- --client <path>`): the installed Firefox, headless,
+  in a throwaway profile, driven over WebDriver BiDi by puppeteer-core
+  (Playwright's Firefox cannot load add-ons); `dist/firefox` installed as a
+  temporary add-on with a known internal UUID and its host permission
+  granted from the start; the same test SecretSpace and helper. It checks
+  the pairing code, the icon filling the right site and not a hidden field,
+  nothing for another site, the master password for every 2FA code (a wrong
+  one refused), and a new login offered in the toolbar window and saved
+  into the vault the app's window picked. Windows: the helper is registered
+  at `HKCU\Software\Mozilla\NativeMessagingHosts\…` (what the installer
+  writes) for the run; the key is read first and put back as it was.
+  `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` lets WebDriver open the extension's own
+  page (the toolbar window) in a tab. Plus `web-ext lint` (0 errors, 0
+  warnings).
 
 ## License
 
