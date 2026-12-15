@@ -1,0 +1,36 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: npm ci
+      - name: Build (Chromium + Firefox)
+        run: python build.py
+      - name: Unit tests
+        run: npm test
+      - name: Firefox lint
+        run: npm run lint:firefox
+      - name: Chromium ID fixed by the manifest key
+        run: |
+          python - <<'PY'
+          import base64, hashlib, json
+          key = json.load(open("dist/chromium/manifest.json"))["key"]
+          digest = hashlib.sha256(base64.b64decode(key)).hexdigest()[:32]
+          ext_id = "".join(chr(ord("a") + int(c, 16)) for c in digest)
+          print(ext_id)
+          assert ext_id == "jkeciohlhokpbbenpjfkdliecelbapfm", ext_id
+          PY
