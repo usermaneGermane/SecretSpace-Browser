@@ -7,6 +7,7 @@
   "scripts": {
     "build": "python build.py",
     "test": "node --test tests/unit/sealing.test.mjs",
+    "test:build": "python -m unittest discover -s tests/unit -p \"test_*.py\"",
     "lint:firefox": "web-ext lint --source-dir dist/firefox",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:firefox": "node tests/e2e/run-firefox.mjs"

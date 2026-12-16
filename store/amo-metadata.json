@@ -1,0 +1,5 @@
+{
+  "categories": {"firefox": ["privacy-security"]},
+  "summary": {"en-US": "Fill your logins from the SecretSpace password manager on this computer. No account and no cloud: the extension talks only to the SecretSpace desktop app (free, Windows and Linux), and passwords never leave your computer."},
+  "version": {"license": "GPL-3.0-only"}
+}

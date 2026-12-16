@@ -18,10 +18,24 @@ jobs:
         with:
           python-version: "3.13"
       - run: npm ci
-      - name: Build (Chromium + Firefox)
-        run: python build.py
+      - name: Build (Chromium + Firefox + Chromium for the stores)
+        run: python build.py --zip
       - name: Unit tests
         run: npm test
+      - name: Build tests (the store build is the chromium one without "key")
+        run: npm run test:build
+      - name: Store manifest has no key, otherwise the chromium one
+        run: |
+          python - <<'PY'
+          import json
+          chromium = json.load(open("dist/chromium/manifest.json"))
+          store = json.load(open("dist/chromium-store/manifest.json"))
+          assert "key" not in store, "the store manifest has a key"
+          chromium.pop("key")
+          assert store == chromium, "the store manifest differs from the chromium one"
+          print("store manifest OK")
+          PY
+          ls -l dist/*.zip
       - name: Firefox lint
         run: npm run lint:firefox
       - name: Chromium ID fixed by the manifest key

@@ -7,8 +7,8 @@ app, through the browser's *native messaging*, and passwords never leave the
 PC.
 
 Status: **steps 1 (fill) and 2 (save and update) of 3**, for the desktop
-apps' 5.2.0 release; step 3 puts it in the browsers' stores. Until then it
-is loaded by hand. The design and the owner's decisions:
+apps' 5.2.0 release; step 3 puts it in the browsers' stores (being
+prepared: [Stores](#stores)). Until then it is loaded by hand. The design and the owner's decisions:
 `DESIGN-BROWSER.md` beside the SecretSpace projects.
 
 ## How it fits together
@@ -79,9 +79,12 @@ page -- content.js (the icon, the list, the fill)
 ## Build and load by hand
 
 ```
-python build.py              # dist/chromium and dist/firefox
+python build.py              # dist/chromium, dist/firefox, dist/chromium-store
 python build.py --zip        # and a zip of each
 ```
+
+`dist/chromium-store` (zip: `SecretSpace-Browser-<version>-chromium-store.zip`)
+is for the stores only: see [Stores](#stores).
 
 - **Chrome, Edge, Brave:** `chrome://extensions` (`edge://extensions`,
   `brave://extensions`) → *Developer mode* → *Load unpacked* → `dist/chromium`.
@@ -92,11 +95,34 @@ python build.py --zip        # and a zip of each
   Configure…* → turn on → *Connect browsers*. Restart the browser, press the
   SecretSpace toolbar button → *Pair*, allow it in the app.
 
+## Stores
+
+Status: **being prepared** (not submitted yet). Until the extension is in
+the stores, load it by hand as above: *Load unpacked* in Chrome, Edge and
+Brave, *Load Temporary Add-on* in Firefox. Privacy policy (linked from the
+stores): [PRIVACY.md](PRIVACY.md).
+
+- **Chrome Web Store, Edge Add-ons:** `SecretSpace-Browser-<version>-chromium-store.zip`,
+  the chromium build without `key` (the Chrome Web Store refuses a `key` on
+  the first upload). Each store gives the extension its own ID, so the
+  desktop app must accept those IDs before the store versions can work.
+- **Firefox Add-ons (AMO):** the same ID as today. The workflow
+  *Sign for Firefox* (`.github/workflows/sign-firefox.yml`) signs
+  `dist/firefox` with `web-ext sign`: by hand (channel `unlisted` or
+  `listed`), and unlisted for each published release, whose signed `.xpi`
+  it attaches. It needs the secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`;
+  without them it does nothing.
+- The listing texts, permission justifications and reviewer notes are in
+  [store/listing.md](store/listing.md) (AMO's listing metadata in
+  `store/amo-metadata.json`); the screenshots to make in
+  [store/screenshots.md](store/screenshots.md).
+
 ## Tests
 
 ```
 npm install                  # playwright-core, puppeteer-core and web-ext, for the tests
 npm test                     # the sealing against the app's (tests/vectors.json)
+npm run test:build           # the store build is the chromium one without "key"
 npm run lint:firefox         # web-ext lint of dist/firefox
 node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
 node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>
