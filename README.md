@@ -141,6 +141,7 @@ npm run test:build           # the store build is the chromium one without "key"
 npm run lint:firefox         # web-ext lint of dist/firefox
 node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
 node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>
+npm run screenshots -- <output folder> --client <path to SecretSpace-Client-Windows>
 ```
 
 - `tests/vectors.json` comes from the app's own code:
@@ -177,6 +178,16 @@ node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>
   `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` lets WebDriver open the extension's own
   page (the toolbar window) in a tab. Plus `web-ext lint` (0 errors, 0
   warnings).
+- **Store screenshots** (`tests/e2e/screenshots.mjs`, `npm run screenshots
+  -- <folder>`, default `dist/screenshots`): the same headless setup with
+  made-up logins (`lab_door.py --demo`) and demo pages on `bank.example` and
+  `shop.example` (mapped to a local server): the pictures of
+  [store/screenshots.md](store/screenshots.md) that need no window of the
+  app (1, 2, 3, 4, 6 and 7) at 1280x800, the 440x280 promo tile and the
+  128x128 store icon. The toolbar window is the real `popup.html`, opened
+  in a tab and laid over the page; only the thin browser frame is drawn (its
+  badge is the one the extension set). The registry key is read first and
+  put back as it was.
 
 ## License
 

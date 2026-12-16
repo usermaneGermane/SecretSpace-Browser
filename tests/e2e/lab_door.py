@@ -20,6 +20,11 @@ window takes the entry the app pre-picked. A vault is written the app's way
 (change log, then the file). Every ask, every fill-log line and every write
 is written to the events file, one JSON object per line, never a secret (a
 written entry's password only as the first 12 hex digits of its SHA-256).
+
+--demo (for screenshots.mjs, the store screenshots): made-up logins of
+bank.example, mail.example and shop.example instead, two of the bank in two
+vaults; the control file's "pair_seconds" holds the pairing window open
+longer.
 """
 
 import argparse
@@ -40,6 +45,7 @@ def main():
     p.add_argument("--data", required=True)
     p.add_argument("--events", required=True)
     p.add_argument("--control", required=True)
+    p.add_argument("--demo", action="store_true")
     args = p.parse_args()
     os.environ["SECRETSPACE_DATA_DIR"] = os.path.join(args.data, "vault")
     sys.path.insert(0, args.client)
@@ -57,15 +63,26 @@ def main():
     acc = accounts.prepare_account("lab", PASSWORD).save()
     browser_access.set_enabled(acc, True)
     mine = {"accounts": []}
-    vault.add_account(mine, "Bank", "alice@bank", "bank-secret-1",
-                      url="http://bank.localhost", totp=OTP_SECRET)
-    vault.add_account(mine, "Bank (old)", "old@bank", "old-secret",
-                      url="http://bank.localhost")
-    vault.archive_account(mine, mine["accounts"][1]["id"])
-    vault.add_account(mine, "Mail", "alice@mail", "mail-secret",
-                      url="http://mail.localhost")
+    theirs = {"accounts": []}
+    if args.demo:
+        vault.add_account(mine, "Bank", "alice@mail.example", "demo-bank-1",
+                          url="http://bank.example", totp=OTP_SECRET)
+        vault.add_account(mine, "Mail", "alice@mail.example", "demo-mail-1",
+                          url="http://mail.example")
+        vault.add_account(mine, "Shop", "alice@mail.example", "demo-shop-1",
+                          url="http://shop.example")
+        vault.add_account(theirs, "Bank business", "alice@work.example",
+                          "demo-bank-2", url="http://bank.example")
+    else:
+        vault.add_account(mine, "Bank", "alice@bank", "bank-secret-1",
+                          url="http://bank.localhost", totp=OTP_SECRET)
+        vault.add_account(mine, "Bank (old)", "old@bank", "old-secret",
+                          url="http://bank.localhost")
+        vault.archive_account(mine, mine["accounts"][1]["id"])
+        vault.add_account(mine, "Mail", "alice@mail", "mail-secret",
+                          url="http://mail.localhost")
     work = acc.create_vault("Work").hex
-    vaults = {acc.personal_id: mine, work: {"accounts": []}}
+    vaults = {acc.personal_id: mine, work: theirs}
     for vault_id, data in vaults.items():
         acc.vault_file(vault_id).save(data)
     lock = threading.Lock()
@@ -87,7 +104,7 @@ def main():
 
         def ask_pairing(self, browser, code):
             event(ask="pair", browser=browser, code=code)
-            time.sleep(1.5)
+            time.sleep(float(self._control().get("pair_seconds", 1.5)))
             return True
 
         def ask_master_password(self, title, text):
