@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "SecretSpace",
-  "version": "5.2.0",
+  "version": "5.2.1",
   "description": "Fill your logins from the SecretSpace app on this PC. No account, no server: it talks only to the app.",
   "icons": {"16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png"},
-  "permissions": ["nativeMessaging", "storage", "activeTab"],
+  "permissions": ["nativeMessaging", "storage", "activeTab", "alarms"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "action": {
     "default_title": "SecretSpace",

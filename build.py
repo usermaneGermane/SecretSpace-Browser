@@ -3,10 +3,20 @@ Build the SecretSpace extension for each browser family from one codebase:
 
     python build.py            -> dist/chromium/  (Chrome, Edge, Brave)
                                   dist/firefox/
-    python build.py --zip      -> also dist/secretspace-<target>-<version>.zip
+                                  dist/chromium-store/
+    python build.py --zip      -> also dist/SecretSpace-Browser-<version>-<target>.zip
+                                  for chromium, firefox and chromium-store
+
+The zips are reproducible: the same source gives the same bytes (a fixed
+file time and mode, the files in a fixed order).
 
 dist/chromium is what "Load unpacked" takes; dist/firefox is what Firefox's
 about:debugging "Load Temporary Add-on" takes (pick its manifest.json).
+
+dist/chromium-store is for the Chrome Web Store and Edge Add-ons: the
+chromium build without "key", which the Chrome Web Store refuses on the
+first upload (each store gives the item its own ID). Loaded by hand it gets
+a different ID, which the desktop app does not accept: use dist/chromium.
 
 The manifest is manifest.base.json with manifest.<target>.json on top:
 Chromium gets the fixed extension ID's public key ("key") and a service
@@ -24,6 +34,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "src")
 DIST = os.path.join(HERE, "dist")
 TARGETS = ("chromium", "firefox")
+STORE = "chromium-store"
+
+
+def store_manifest() -> dict:
+    """The chromium manifest without "key", for the Chrome Web Store and Edge Add-ons."""
+    out = manifest("chromium")
+    out.pop("key")
+    return out
 
 
 def manifest(target: str) -> dict:
@@ -46,33 +64,50 @@ def build(target: str, dist: str = DIST) -> str:
     out = os.path.join(dist, target)
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(SRC, out)
+    data = store_manifest() if target == STORE else manifest(target)
     with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8",
               newline="\n") as f:
-        json.dump(manifest(target), f, indent=2)
+        json.dump(data, f, indent=2)
         f.write("\n")
     return out
 
 
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)   # the earliest a zip can say: no build time in it
+
+
 def pack(folder: str, name: str) -> str:
+    """Zip the folder reproducibly: sorted paths, fixed time, mode and level."""
     path = os.path.join(os.path.dirname(folder), name)
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for dirpath, _, files in os.walk(folder):
-            for file in sorted(files):
-                full = os.path.join(dirpath, file)
-                z.write(full, os.path.relpath(full, folder).replace(os.sep, "/"))
+    files = []
+    for dirpath, _, names in os.walk(folder):
+        for file in names:
+            full = os.path.join(dirpath, file)
+            files.append((os.path.relpath(full, folder).replace(os.sep, "/"), full))
+    with zipfile.ZipFile(path, "w") as z:
+        for arcname, full in sorted(files):
+            info = zipfile.ZipInfo(arcname, ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3                    # the same on Windows and Linux
+            info.external_attr = 0o644 << 16
+            with open(full, "rb") as f:
+                z.writestr(info, f.read(), compresslevel=9)
     return path
+
+
+def zip_name(target: str, version: str) -> str:
+    return f"SecretSpace-Browser-{version}-{target}.zip"
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--zip", action="store_true", help="also pack each one")
     args = parser.parse_args(argv)
-    for target in TARGETS:
+    for target in TARGETS + (STORE,):
         folder = build(target)
         print(folder)
         if args.zip:
-            version = manifest(target)["version"]
-            print(pack(folder, f"secretspace-{target}-{version}.zip"))
+            version = manifest("chromium" if target == STORE else target)["version"]
+            print(pack(folder, zip_name(target, version)))
     print("Chromium extension ID:", chromium_id(manifest("chromium")["key"]))
     return 0
 

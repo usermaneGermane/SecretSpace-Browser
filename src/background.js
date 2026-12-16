@@ -10,11 +10,12 @@
 "use strict";
 
 if (typeof importScripts === "function" && !globalThis.SecretSpaceSealing) {
-  importScripts("sealing.js");                    // Chromium's service worker
+  importScripts("sealing.js", "expiry.js");       // Chromium's service worker
 }
 
 const api = globalThis.browser ?? globalThis.chrome;
 const S = globalThis.SecretSpaceSealing;
+const E = globalThis.SecretSpaceExpiry;
 const HOST = "io.github.usermanegermane.secretspace";
 const DB_NAME = "secretspace";
 const STORE = "keys";
@@ -274,11 +275,77 @@ async function handle(msg, sender) {
 // ---------------------------------------------------------------------------
 // Step 2: offer to save or update a login the user sent. What was typed is
 // kept only in storage.session (memory, never on disk, not readable by
-// content scripts) for OFFER_MS, and goes to the app only when the user
-// presses Save or Update in this extension's own window.
+// content scripts), and goes to the app only when the user presses Save or
+// Update in this extension's own window.
+//
+// Five minutes at most, also when nobody opens the window and the worker
+// sleeps: every item carries the time it was made ("at"); expired ones are
+// deleted on every event this background gets and when it starts, and an
+// alarm wakes it when the next one runs out (expiry.js decides which).
 // ---------------------------------------------------------------------------
-const OFFER_MS = 5 * 60 * 1000;
+const OFFER_MS = E.LIFETIME_MS;
+const ALARM = "secretspace-expire";
 const session = api.storage.session;
+
+// Changes to storage.session one at a time, so a purge never deletes an
+// offer that was just replaced by a new one.
+let sessionQueue = Promise.resolve();
+function sessionTurn(work) {
+  const run = sessionQueue.then(work, work);
+  sessionQueue = run.catch(() => {});
+  return run;
+}
+
+let shortTimer = null;
+async function schedule(items) {
+  const now = Date.now();
+  const when = E.nextExpiry(items, now);
+  clearTimeout(shortTimer);
+  shortTimer = null;
+  if (when === null) {
+    await api.alarms.clear(ALARM);
+    return;
+  }
+  await api.alarms.create(ALARM, { when });
+  // Chrome fires alarms no sooner than 30 seconds out: a nearer end is also
+  // timed here, while the worker is awake anyway.
+  if (when - now < 30000) shortTimer = setTimeout(() => { purge().catch(() => {}); }, when - now + 50);
+}
+
+async function clearBadge(tabId) {
+  try {
+    await api.action.setBadgeText({ tabId, text: "" });
+    await api.action.setTitle({ tabId, title: "SecretSpace" });
+  } catch (e) { /* the tab is gone */ }
+}
+
+// Delete what has run out, and set the alarm for what is left.
+function purge() {
+  return sessionTurn(async () => {
+    const items = await session.get(null);
+    const gone = E.expiredKeys(items, Date.now());
+    if (gone.length) await session.remove(gone);
+    for (const key of gone) {
+      delete items[key];
+      if (key.startsWith("offer:")) await clearBadge(Number(key.slice("offer:".length)));
+    }
+    await schedule(items);
+  });
+}
+
+function keep(key, value) {
+  return sessionTurn(async () => {
+    await session.set({ [key]: value });
+    await schedule(await session.get(null));
+  });
+}
+
+function forget(keys) {
+  return sessionTurn(async () => {
+    await session.remove(keys);
+    await schedule(await session.get(null));
+  });
+}
 
 async function sha256hex(text) {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -287,21 +354,22 @@ async function sha256hex(text) {
 
 async function noteFilled(tabId, url, password) {
   if (!password) return;
-  await session.set({ [`filled:${tabId}`]: { hash: await sha256hex(`${originOf(url)}\n${password}`),
-    at: Date.now() } });
+  await keep(`filled:${tabId}`, { hash: await sha256hex(`${originOf(url)}\n${password}`),
+    at: Date.now() });
 }
 
 async function justFilled(tabId, url, password) {
   const key = `filled:${tabId}`;
   const found = (await session.get(key))[key];
-  if (!found || Date.now() - found.at > OFFER_MS) return false;
+  if (!found || E.isExpired(found.at, Date.now())) return false;
   return found.hash === await sha256hex(`${originOf(url)}\n${password}`);
 }
 
+// Never an expired offer, whether the purge has run yet or not.
 async function offerFor(tabId) {
   const key = `offer:${tabId}`;
   const offer = (await session.get(key))[key];
-  if (offer && Date.now() - offer.at > OFFER_MS) {
+  if (offer && E.isExpired(offer.at, Date.now())) {
     await dropOffer(tabId);
     return null;
   }
@@ -309,11 +377,8 @@ async function offerFor(tabId) {
 }
 
 async function dropOffer(tabId) {
-  await session.remove(`offer:${tabId}`);
-  try {
-    await api.action.setBadgeText({ tabId, text: "" });
-    await api.action.setTitle({ tabId, title: "SecretSpace" });
-  } catch (e) { /* the tab is gone */ }
+  await forget([`offer:${tabId}`]);
+  await clearBadge(tabId);
 }
 
 async function decide(msg, origin) {
@@ -355,8 +420,8 @@ async function captured(msg, tabId, url) {
     old: typeof msg.old === "string" ? msg.old : "" }, url);
   if (!what) return { ok: true, offer: null };
   const site = new URL(url).host;
-  await session.set({ [`offer:${tabId}`]: Object.assign(what, {
-    origin: originOf(url), url, site, username, password, at: Date.now() }) });
+  await keep(`offer:${tabId}`, Object.assign(what, {
+    origin: originOf(url), url, site, username, password, at: Date.now() }));
   await api.action.setBadgeBackgroundColor({ tabId, color: "#2EA86B" });
   await api.action.setBadgeText({ tabId, text: what.kind === "update" ? "↻" : "+" });
   await api.action.setTitle({ tabId, title: what.kind === "update"
@@ -377,12 +442,20 @@ async function acceptOffer(tabId) {
 }
 
 api.tabs.onRemoved.addListener((tabId) => {
-  session.remove([`offer:${tabId}`, `filled:${tabId}`]).catch(() => {});
+  forget([`offer:${tabId}`, `filled:${tabId}`]).then(purge).catch(() => {});
+});
+
+api.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM) purge().catch(() => {});
 });
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  handle(msg, sender).then(sendResponse, (e) => sendResponse({
+  purge().catch(() => {}).then(() => handle(msg, sender)).then(sendResponse, (e) => sendResponse({
     error: "refused", message: "Something went wrong: " + (e && e.message || e) }));
   return true;                                    // answers later
 });
+
+// The worker (or Firefox's event page) has just started: what ran out while
+// it slept goes now.
+purge().catch(() => {});
 

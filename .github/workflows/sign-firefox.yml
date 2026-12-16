@@ -1,0 +1,118 @@
+name: Sign for Firefox
+# Signs dist/firefox on addons.mozilla.org (AMO) with web-ext.
+#   - Run by hand (Actions -> Sign for Firefox -> Run workflow): channel
+#     "unlisted" (default) gives a signed .xpi for self-distribution, kept as
+#     this run's artifact; "listed" submits the version to the public AMO
+#     listing (store/amo-metadata.json gives the listing's category, summary
+#     and licence, which AMO requires for the first listed version) and does
+#     not wait for the review.
+#   - A published GitHub release: unlisted, and the signed .xpi is attached
+#     to that release.
+# Needs the repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET (AMO ->
+# Developer Hub -> Manage API Keys). Without them it says so and stops
+# without failing. AMO takes each version number once (listed and unlisted
+# together), so a version signed by hand cannot be signed again for its
+# release: raise the version first.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "AMO channel: unlisted (signed .xpi only) or listed (public AMO listing)"
+        type: choice
+        options: [unlisted, listed]
+        default: unlisted
+  release:
+    types: [published]
+permissions:
+  contents: write          # gh release upload
+concurrency:
+  group: sign-firefox
+  cancel-in-progress: false
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CHANNEL: ${{ github.event_name == 'release' && 'unlisted' || inputs.channel || 'unlisted' }}
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+    steps:
+      - name: AMO credentials
+        id: creds
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "::notice title=Not signed::The secrets AMO_JWT_ISSUER and AMO_JWT_SECRET are not set, so nothing is signed. Add them in Settings -> Secrets and variables -> Actions."
+            echo "AMO_JWT_ISSUER / AMO_JWT_SECRET are not set: nothing to sign, stopping here (not a failure)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          python-version: "3.13"
+      - if: steps.creds.outputs.ok == 'true'
+        run: npm ci
+      - name: Build
+        if: steps.creds.outputs.ok == 'true'
+        run: python build.py
+      - name: Version
+        id: version
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python -c 'import json; print(json.load(open("dist/firefox/manifest.json"))["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Firefox add-on version $version, channel $CHANNEL"
+          if [ "${{ github.event_name }}" = "release" ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag $TAG is not v$version (the manifest's version)."
+            exit 1
+          fi
+      - name: Lint
+        if: steps.creds.outputs.ok == 'true'
+        run: npm run lint:firefox
+      - name: Sign on AMO
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          args=(--channel "$CHANNEL" --source-dir dist/firefox --artifacts-dir web-ext-artifacts)
+          if [ "$CHANNEL" = "listed" ]; then
+            # Listed: the listing's metadata, and no waiting for the review
+            # (AMO publishes the version when it is approved).
+            args+=(--amo-metadata store/amo-metadata.json --approval-timeout 0)
+          fi
+          npx web-ext sign "${args[@]}" --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          ls -l web-ext-artifacts || true
+      - name: Name the signed file
+        id: xpi
+        if: steps.creds.outputs.ok == 'true' && env.CHANNEL == 'unlisted'
+        run: |
+          shopt -s nullglob
+          files=(web-ext-artifacts/*.xpi)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::Expected one signed .xpi in web-ext-artifacts, found ${#files[@]}."
+            exit 1
+          fi
+          name="SecretSpace-Browser-${{ steps.version.outputs.version }}-firefox.xpi"
+          mv "${files[0]}" "$name"
+          sha256sum "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Keep it with this run
+        if: steps.creds.outputs.ok == 'true' && env.CHANNEL == 'unlisted'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.xpi.outputs.name }}
+          path: ${{ steps.xpi.outputs.name }}
+          if-no-files-found: error
+      - name: Attach it to the release
+        if: steps.creds.outputs.ok == 'true' && env.CHANNEL == 'unlisted' && github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "${{ steps.xpi.outputs.name }}" --clobber
