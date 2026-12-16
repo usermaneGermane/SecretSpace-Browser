@@ -348,8 +348,20 @@
   // keeps it in memory for a few minutes and offers to save it in the
   // extension's own window; nothing goes to the app before the user says so.
   // -------------------------------------------------------------------------
+  // The submit, the click and the Enter of one sign-in come within moments
+  // of each other: the last login sent is kept only that long (REPEAT_MS) to
+  // send it once, then forgotten, and at once when the page is left.
+  const REPEAT_MS = 5000;
   let lastSent = "";
   let lastSentAt = 0;
+  let forgetTimer = 0;
+
+  function forgetSent() {
+    clearTimeout(forgetTimer);
+    lastSent = "";
+    lastSentAt = 0;
+  }
+  addEventListener("pagehide", forgetSent, true);
 
   function typeOf(i) {
     return (i.getAttribute("type") || "text").toLowerCase();
@@ -400,9 +412,11 @@
     }
     // The submit, the click and the Enter of one sign-in: once.
     const key = `${message.username}\n${message.password}`;
-    if (key === lastSent && Date.now() - lastSentAt < 5000) return;
+    if (key === lastSent && Date.now() - lastSentAt < REPEAT_MS) return;
+    clearTimeout(forgetTimer);
     lastSent = key;
     lastSentAt = Date.now();
+    forgetTimer = setTimeout(forgetSent, REPEAT_MS);
     api.runtime.sendMessage(message).catch(() => {});
   }
 

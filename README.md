@@ -15,7 +15,7 @@ prepared: [Stores](#stores)). Until then it is loaded by hand. The design and th
 
 ```
 page -- content.js (the icon, the list, the fill)
-     -- background.js (service worker / Firefox event page; sealing.js)
+     -- background.js (service worker / Firefox event page; sealing.js, expiry.js)
      -- native messaging: 4-byte length + JSON on stdio
      -- secretspace-cli, started by the browser as host
         io.github.usermanegermane.secretspace (browser_host.py in the app)
@@ -30,7 +30,10 @@ page -- content.js (the icon, the list, the fill)
   `allowed_extensions`). The stores may give other IDs: those are added to
   the app's `CHROMIUM_IDS` then.
 - **Pairing.** Each browser profile makes an X25519 key pair (the private key
-  cannot be exported; it stays in the profile's IndexedDB). *Pair* in the
+  cannot be exported; it stays in the profile's IndexedDB, on disk, with the
+  pairing: its id, the shared key, also not exportable, the counter, the
+  app's public key, the browser's name and the pairing time; nothing else is
+  stored on disk). *Pair* in the
   toolbar window sends the public key; the app shows "*<browser> wants to
   fill from SecretSpace*" and a four-digit code, the extension shows the same
   code (both from SHA-256 of the two public keys). Only *Allow* in the app
@@ -53,7 +56,8 @@ page -- content.js (the icon, the list, the fill)
   window (Alt+Shift+L) and an entry there. Fields that are hidden, see-through
   or off screen are never filled.
 - The site is what the browser says (`sender.url` of the frame, the tab's
-  URL), never what the page says. The app matches it (the Android app's
+  URL), never what the page says; that full address (path and query too)
+  goes to the local app, which matches it (the Android app's
   rules, `site_match.py`): the same host or one a subdomain of the other,
   `www.` ignored; `http://` pages only for `http://` entries; a frame of
   another site by its own address.
@@ -63,9 +67,16 @@ page -- content.js (the icon, the list, the fill)
 - **Save and update.** When the user sends a login form (a real submit,
   click or Enter; visible fields only), the content script hands the
   username and password, or the current and new password of a change form,
-  to the background with the frame's address as the browser gives it. The
+  to the background with the frame's address as the browser gives it (the
+  content script keeps them 5 seconds, to send one sign-in once). The
   background keeps them in `storage.session` (memory only, not readable by
-  content scripts) for at most 5 minutes, and decides with `known`: nothing
+  content scripts) for at most 5 minutes: each item carries the time it was
+  made, expired ones are deleted on every event the background gets and
+  when it starts, and an alarm (`alarms`) wakes the sleeping worker or
+  event page when the next one runs out (`expiry.js`); the check of the
+  last fill (`filled:<tab>`) the same way. It decides with `known` (asked
+  for every sign-in form sent, with the page's address; nothing when the
+  app is locked): nothing
   when it is the login SecretSpace just filled or one it already has; an
   update when the username (or, on a change form, the current password)
   belongs to one of the site's entries; else a save. It shows a badge on the
@@ -80,8 +91,12 @@ page -- content.js (the icon, the list, the fill)
 
 ```
 python build.py              # dist/chromium, dist/firefox, dist/chromium-store
-python build.py --zip        # and a zip of each
+python build.py --zip        # and a zip of each, SecretSpace-Browser-<version>-<target>.zip
 ```
+
+The zips are reproducible: the same source gives the same bytes (fixed file
+time and mode, files in a fixed order), so a zip can be checked against a
+build from the tag.
 
 `dist/chromium-store` (zip: `SecretSpace-Browser-<version>-chromium-store.zip`)
 is for the stores only: see [Stores](#stores).
@@ -121,8 +136,8 @@ stores): [PRIVACY.md](PRIVACY.md).
 
 ```
 npm install                  # playwright-core, puppeteer-core and web-ext, for the tests
-npm test                     # the sealing against the app's (tests/vectors.json)
-npm run test:build           # the store build is the chromium one without "key"
+npm test                     # the sealing against the app's (tests/vectors.json); the 5-minute expiry
+npm run test:build           # the store build is the chromium one without "key"; reproducible zips
 npm run lint:firefox         # web-ext lint of dist/firefox
 node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
 node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>

@@ -100,7 +100,11 @@ Edge search terms (at most 7): `password manager`, `autofill`,
 
 **storage**
 
-> Used only for storage.session (memory, cleared when the browser closes): a pending "save this login?" offer after the user signs in on a page, used for at most five minutes and deleted when the user answers in the extension's window or closes the tab, and a check value of the last fill so a just-filled login is not offered for saving. Nothing is written with storage.local or storage.sync.
+> Used only for storage.session (memory, cleared when the browser closes): a pending "save this login?" offer after the user signs in on a page, and a check value of the last fill so a just-filled login is not offered for saving. Both are deleted at most five minutes after they were made (sooner when the user answers in the extension's window or closes the tab). Nothing is written with storage.local or storage.sync.
+
+**alarms**
+
+> Wakes the extension's background when a pending "save this login?" offer (which holds the password the user typed, in memory) reaches five minutes, so it is deleted on time even if the user never opens the extension's window. No other use.
 
 **activeTab**
 
@@ -129,7 +133,7 @@ transmitted off the device, stored on a server, or seen by the developer.
 | --- | --- | --- |
 | Authentication information | **Yes** | Usernames, passwords and 2FA codes are filled into pages, and a login the user signs in with can be saved to the app. |
 | Personally identifiable information | Yes (conservative) | Usernames are often email addresses. |
-| Web history | Yes (conservative) | The address of the page the user fills or signs in on is passed to the local app to find that site's logins. No history is kept. |
+| Web history | Yes (conservative) | The full address of the page the user fills or signs in on is passed to the local app to find that site's logins (also when a sign-in form is sent, to decide whether to offer saving). No history is kept. |
 | Website content | No | Only login fields' values are handled (counted above); no page text, images or links are read or kept. |
 | User activity | No | The in-page script notices a form submit (click or Enter) to offer saving; it records no clicks, keystrokes or scrolling. |
 | Health, Financial and payment, Personal communications, Location | No | Not handled. |

@@ -1,7 +1,7 @@
 # SecretSpace browser extension: privacy policy
 
 Last updated: 16 December 2026. Applies to the SecretSpace extension for
-Chrome, Edge, Brave and Firefox, version 5.2.0 and later, until this page
+Chrome, Edge, Brave and Firefox, version 5.2.1 and later, until this page
 says otherwise. The source code is public in this repository, so every
 statement below can be checked against it (`src/`).
 
@@ -29,18 +29,23 @@ you press *Allow* in the app. After that every message between the extension
 and the app is encrypted (X25519 key agreement, AES-GCM), so the helper in
 between cannot read it.
 
-What the extension sends to the app, and when:
+What the extension sends to the app, and when. "The page address" is the
+full address of the page or of the frame the form is in (with its path and
+query), as the browser reports it; the app uses it to find that site's
+logins.
 
 | When | What is sent to the app on your computer |
 | --- | --- |
 | You pair | The extension's public key and the browser's name (for example "Chrome"), so the app can show which browser asks. |
 | You open the toolbar window | A status question (is the app unlocked?). |
-| You click the SecretSpace icon in a login field, or open the toolbar window on a page | The address of that page (or of the frame the form is in), as the browser reports it, to get the names and usernames of that site's logins. No passwords come back in this step. |
+| You click the SecretSpace icon in a login field, or open the toolbar window on a page | The page address, to get the names and usernames of that site's logins. No passwords come back in this step. |
 | You pick a login from the list | The page address and which login you picked. The app sends back that login's username and password (or its 2FA code, after asking your master password), and the extension fills them into the page. |
-| You sign in on a page (you submit a form with a password) | The page address, to ask which logins the app already has for that site. The app answers with names, usernames and a one-time check value per password, never a password. The extension compares locally; the password you typed is not sent in this step. |
+| You sign in on a page (you submit a form with a password), even without using SecretSpace | The page address, to ask which logins the app already has for that site (the `known` question), so the extension knows whether to offer saving. The app answers with names, usernames and a one-time check value per password, never a password. The extension compares locally; the password you typed is not sent in this step. |
 | You press *Save* or *Update* in the extension's window | The page address, the username and the password you typed (and, for an update, which login to change). The app then asks you to confirm in its own window. |
 
 Nothing is sent when a page loads, and nothing is filled without your click.
+If the app is locked, the `known` question gets no answer and the app does
+not ask you to unlock.
 
 ## What it keeps on your computer
 
@@ -65,20 +70,26 @@ clears when it closes, and which web pages and the extension's in-page part
 cannot read):**
 
 - a pending offer to save or update a login, after you sign in somewhere:
-  the site's address, the username, the password you typed and, for an
-  update, which login it would change. It is used for at most five minutes.
-  It is deleted when you press *Save*, *Update* or *Not now*, when you close
-  the tab, or when the browser closes; a newer offer in the same tab
-  replaces it. An offer older than five minutes is never used, and is
-  deleted the next time you open the extension's window on that tab.
+  the page address, the username, the password you typed, the time it was
+  made and, for an update, which login it would change. It is deleted
+  **at most five minutes after it was made**, even if you never open the
+  extension's window: a browser alarm wakes the extension to delete it. It
+  goes sooner when you press *Save*, *Update* or *Not now*, when you close
+  the tab or when the browser closes, and a newer offer in the same tab
+  replaces it. An expired offer is never used.
 - after a fill: a SHA-256 value made from the site's address and the
   password just filled (not the password itself), so that signing in with
-  that login does not offer to save it again. It is deleted when you close
-  the tab or the browser.
+  that login does not offer to save it again. It is deleted the same way,
+  at most five minutes after the fill, or sooner when you close the tab or
+  the browser.
 
-**In the page, in memory:** the extension's part inside the page keeps the
-last sign-in it reported (username and password) so that one sign-in is not
-reported twice; it is gone when you leave or reload the page.
+The alarm itself (kept by the browser) holds only its name and the time it
+is due, no data.
+
+**In the page, in memory:** when you sign in, the extension's part inside
+the page keeps the username and password it just reported for five seconds,
+so that the submit, the click and the Enter of one sign-in are reported
+once; then it forgets them, and at once when you leave the page.
 
 The extension never writes a password to disk. Passwords are stored only in
 the SecretSpace app's own encrypted vault, and only when you confirm a save
