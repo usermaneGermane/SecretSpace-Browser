@@ -1,5 +1,55 @@
 # SecretSpace for browsers
 
+[![Latest release](https://img.shields.io/github/v/release/usermaneGermane/SecretSpace-Browser?label=release)](https://github.com/usermaneGermane/SecretSpace-Browser/releases/latest)
+[![Licence](https://img.shields.io/github/license/usermaneGermane/SecretSpace-Browser?label=licence)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/usermaneGermane/SecretSpace-Browser/ci.yml?branch=main&label=CI)](https://github.com/usermaneGermane/SecretSpace-Browser/actions/workflows/ci.yml)
+![Platform: Chrome | Edge | Brave | Firefox](https://img.shields.io/badge/platform-Chrome%20%7C%20Edge%20%7C%20Brave%20%7C%20Firefox-blue)
+
+**SecretSpace is an open-source password manager, and this is its browser
+extension for Chrome, Edge, Brave and Firefox.** It fills your logins from
+the SecretSpace app on the same PC: no browser login, no account and no
+server in between, and passwords never leave the PC. The app keeps your
+vaults encrypted on your devices, with post-quantum protection for the vault
+keys, and syncs only through a server you run yourself, if you want one.
+
+| | |
+|---|---|
+| ![The SecretSpace list in a login field on a demo page](docs/images/field-list.png) | ![The toolbar window lists this site's logins](docs/images/toolbar-list.png) |
+
+*Made-up logins on demo pages.*
+
+**Install:** not in the browsers' stores yet. Download the zip for your
+browser from the [latest release](https://github.com/usermaneGermane/SecretSpace-Browser/releases/latest) and load
+it by hand: see [Build and load by hand](#build-and-load-by-hand). It needs
+SecretSpace 5.2.0 or newer for Windows or Linux on the same PC.
+
+| SecretSpace app | Repository | How you get it |
+|---|---|---|
+| Windows | [SecretSpace-Client-Windows](https://github.com/usermaneGermane/SecretSpace-Client-Windows) | installer from Releases |
+| Linux | [SecretSpace-Client-Linux](https://github.com/usermaneGermane/SecretSpace-Client-Linux) | apt, or a .deb from Releases |
+| Android | [SecretSpace-Android](https://github.com/usermaneGermane/SecretSpace-Android) | APK from Releases |
+| iPhone | [SecretSpace-iOS](https://github.com/usermaneGermane/SecretSpace-iOS) | work in progress: build it yourself |
+| **Browser extension (Chrome, Edge, Brave, Firefox)** | **SecretSpace-Browser** (this one) | fills from the Windows or Linux app |
+| Sync server for Windows | [SecretSpace-Server-Windows](https://github.com/usermaneGermane/SecretSpace-Server-Windows) | installer from Releases (optional) |
+| Sync server for Linux | [SecretSpace-Server-Linux](https://github.com/usermaneGermane/SecretSpace-Server-Linux) | apt, or a .deb from Releases (optional) |
+
+## SecretSpace and other password managers
+
+A rough guide to a few facts side by side (December 2026). They
+change, so check each project's own website before you choose.
+
+| | SecretSpace | Bitwarden | KeePassXC | 1Password |
+|---|---|---|---|---|
+| Open source | yes (GPL-3.0) | yes (GPL-3.0 and AGPL-3.0; some parts under its own licence) | yes (GPL) | no |
+| Sync between devices | optional, through a server you run yourself | Bitwarden's cloud, or a server you host yourself | no server: you sync the database file yourself | 1Password's cloud |
+| Online account needed | no: the account lives on your device | yes | no | yes |
+| Platforms | Windows, Linux, Android, iPhone (in progress), browser extension | Windows, macOS, Linux, Android, iOS, browser extensions, web | Windows, macOS, Linux, browser extension; phones through other KeePass apps | Windows, macOS, Linux, Android, iOS, browser extensions, web |
+| Price | free | free plan and paid plans | free | paid subscription |
+
+**Help and contributing:** [questions and ideas (Discussions)](https://github.com/usermaneGermane/SecretSpace-Browser/discussions) · [reporting a security problem](SECURITY.md) · [contributing](CONTRIBUTING.md) · [what changed in each version](CHANGELOG.md).
+
+## In more detail
+
 The SecretSpace extension for **Chrome, Edge, Brave and Firefox**: it fills
 your logins from the SecretSpace desktop app on the same PC. No account in
 the browser, no server in between: the extension talks only to the running
