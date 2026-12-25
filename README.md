@@ -18,10 +18,16 @@ keys, and syncs only through a server you run yourself, if you want one.
 
 *Made-up logins on demo pages.*
 
-**Install:** not in the browsers' stores yet. Download the zip for your
-browser from the [latest release](https://github.com/usermaneGermane/SecretSpace-Browser/releases/latest) and load
-it by hand: see [Build and load by hand](#build-and-load-by-hand). It needs
-SecretSpace 5.2.0 or newer for Windows or Linux on the same PC.
+**Install:**
+
+- **Firefox (142 or newer):** [add it from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/secretspace/).
+- **Chrome, Brave:** [add it from the Chrome Web Store](https://chromewebstore.google.com/detail/secretspace/nmgbfjeaalhmapaagdhcfhjodihjmohh).
+- **Edge:** not in its store yet (in review). Download the
+  chromium zip from the [latest release](https://github.com/usermaneGermane/SecretSpace-Browser/releases/latest) and load
+  it by hand: see [Build and load by hand](#build-and-load-by-hand).
+
+It needs SecretSpace for Windows or Linux on the same PC: 5.3.3 or newer for
+the Chrome Web Store version, 5.2.0 or newer for the others.
 
 | SecretSpace app | Repository | How you get it |
 |---|---|---|
@@ -56,9 +62,9 @@ the browser, no server in between: the extension talks only to the running
 app, through the browser's *native messaging*, and passwords never leave the
 PC.
 
-Status: **steps 1 (fill) and 2 (save and update) of 3**, for the desktop
-apps' 5.2.0 release; step 3 puts it in the browsers' stores (being
-prepared: [Stores](#stores)). Until then it is loaded by hand. The design and the owner's decisions:
+Status: it fills, saves and updates logins with the desktop apps 5.2.0 or
+newer, and is in the Firefox and Chrome stores; Edge is in review
+([Stores](#stores)). The design and the owner's decisions:
 `DESIGN-BROWSER.md` beside the SecretSpace projects.
 
 ## How it fits together
@@ -162,10 +168,11 @@ is for the stores only: see [Stores](#stores).
 
 ## Stores
 
-Status: **being prepared** (not submitted yet). Until the extension is in
-the stores, load it by hand as above: *Load unpacked* in Chrome, Edge and
-Brave, *Load Temporary Add-on* in Firefox. Privacy policy (linked from the
-stores): [PRIVACY.md](PRIVACY.md).
+Status: **in [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/secretspace/)**
+and the [Chrome Web Store](https://chromewebstore.google.com/detail/secretspace/nmgbfjeaalhmapaagdhcfhjodihjmohh)
+(also for Brave) since December 2026; submitted to Edge Add-ons, in review.
+Until it is there, load it by hand in Edge as above (*Load unpacked*). Privacy policy (linked from the stores):
+[PRIVACY.md](PRIVACY.md).
 
 - **Chrome Web Store, Edge Add-ons:** `SecretSpace-Browser-<version>-chromium-store.zip`,
   the chromium build without `key` (the Chrome Web Store refuses a `key` on
