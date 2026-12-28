@@ -184,21 +184,26 @@
   // of its own over ours and let the clicks through (pointer-events: none),
   // so asking what is under the mouse is not enough:
   //   - only something later in the browser's top layer can be over us. We go
-  //     back to its end when something is;
+  //     back to its end when something new is there;
   //   - Chromium says itself whether anything is painted over an element or
   //     changes how it looks, also from outside this frame
   //     (IntersectionObserver with trackVisibility);
   //   - Firefox does not have that: there we find every element of the top
   //     layer and prove, by hit tests, that it is under us (isUnder);
   //   - all of it is looked at again and again at times the page cannot
-  //     foresee, so taking a cover away just before the click does not help.
+  //     foresee, so taking a cover away just before the click does not help;
+  //   - a site's own message (a toast) may come at any moment. We go over it
+  //     and prove that we stay there: then what was in sight before goes on
+  //     counting, once a second at most ("wait": a click then counts as soon
+  //     as that is proven). A page that puts itself over us again starts the
+  //     time from zero.
   // Not proven = no fill: the user is told to use the toolbar button, whose
   // window no page can touch.
   // -------------------------------------------------------------------------
   const ICON_MS = 200;        // in sight before a click on the icon counts
   const LIST_MS = 500;        // and before a login of the list can be picked
   const GAP_MS = 250;         // not looked at for this long: start again
-  const BLINK_MS = 300;       // hidden for less, once a second: goes on counting
+  const BLINK_MS = 500;       // Chromium's observers notice that we went on top by then
   const V2 = "isVisible" in IntersectionObserverEntry.prototype;
   const TOP = ":popover-open, :modal, :fullscreen";
   const now = () => performance.now();
@@ -209,8 +214,7 @@
   let lastSpot = "";
   let lookTimer = 0;
   let observers = [];         // [{io, state: Map(part -> {ok, since})}]
-  let below = new WeakSet();  // of the top layer, when we last went on top
-  let newcomer = -1000;       // when something new was there (Chromium)
+  let below = new Set();      // of the top layer, when we last went on top
   let raises = [];
   let roots = [];
   let rootsUntil = 0;
@@ -219,15 +223,17 @@
     try { return host.matches(":popover-open"); } catch (e) { return false; }
   }
 
-  // The document and, in Firefox, every shadow tree of the page.
-  function scopes() {
-    if (V2) return [document];                 // Chromium tells us itself
+  // The document and, if `deep`, every shadow tree of the page.
+  function scopes(deep) {
+    if (!deep) return [document];
     if (now() < rootsUntil) return roots;
+    const inside = (el) => (api.dom && api.dom.openOrClosedShadowRoot
+      ? el instanceof HTMLElement && api.dom.openOrClosedShadowRoot(el) : el.openOrClosedShadowRoot);
     roots = [document];
     for (let i = 0; i < roots.length; i++) {
       const walk = document.createTreeWalker(roots[i], NodeFilter.SHOW_ELEMENT);
       while (walk.nextNode()) {
-        const inner = walk.currentNode !== host && walk.currentNode.openOrClosedShadowRoot;
+        const inner = walk.currentNode !== host && inside(walk.currentNode);
         if (inner) roots.push(inner);
       }
     }
@@ -235,8 +241,8 @@
     return roots;
   }
 
-  function topLayer() {
-    return scopes().flatMap((s) => Array.from(s.querySelectorAll(TOP))).filter((x) => x !== host);
+  function topLayer(deep) {
+    return scopes(deep).flatMap((s) => Array.from(s.querySelectorAll(TOP))).filter((x) => x !== host);
   }
 
   // To the end of the top layer: over everything that is there now.
@@ -246,7 +252,7 @@
     try { host.showPopover(); } catch (e) { /* no top layer: no click counts */ }
     if (focused && root.activeElement !== focused) focused.focus({ preventScroll: true });
     rootsUntil = 0;
-    below = new WeakSet(topLayer());
+    below = new Set(topLayer(true));
     seenSince = 0;
   }
 
@@ -254,11 +260,12 @@
   function raise() {
     const t = now();
     raises = raises.filter((r) => t - r < 5000);
-    if (raises.length >= 8 || t - (raises[raises.length - 1] || -1000) < 100) return;
+    if (raises.length >= 8 || t - (raises[raises.length - 1] || -1000) < 100) return false;
     raises.push(t);
     if (anchor && host.parentNode !== homeOf(anchor)) homeOf(anchor).appendChild(host);
     if (!host.hasAttribute("popover")) host.setAttribute("popover", "manual");
     toTop();
+    return true;
   }
 
   const hitsUs = (x, y) => host.getRootNode().elementFromPoint(x, y) === host;
@@ -270,7 +277,7 @@
     return right - left > 1 && bottom - top > 1 ? [(left + right) / 2, (top + bottom) / 2] : null;
   }
 
-  // Firefox: is x, an element of the top layer, under us? At a point where x
+  // Is x, an element of the top layer, under us? At a point where x
   // is hit when we step aside, a veil of ours over the whole view must be hit
   // instead of it. Nothing of this is ever painted: it is undone at once.
   function isUnder(x) {
@@ -342,11 +349,12 @@
       if (document.querySelector(":active-view-transition")) return true;
     } catch (e) { /* not known here */ }
     if (document.activeViewTransition) return true;
-    return scopes().some((s) => s.getAnimations().some((a) => a.transitionProperty === "overlay"));
+    return scopes(!V2).some((s) => s.getAnimations().some((a) => a.transitionProperty === "overlay"));
   }
 
-  // Why a click would not count now: "" (it would), "early" (not yet) or
-  // "covered".
+  // Why a click would not count now: "" (it would), "early" (not yet), "new"
+  // (something came over us, or may have), "unseen" (the browser's observers
+  // say so) or "covered".
   function trouble() {
     const list = root.querySelector(".list");
     const part = list || root.querySelector(".icon");
@@ -358,14 +366,11 @@
     if (zoom < 0.5 || zoom > 3) return "covered";
     // Another window in front (it may lie over this one), or a transition.
     if (!document.hasFocus() || pictureOver()) return "early";
-    const others = topLayer().filter((x) => x.checkVisibility() || getComputedStyle(x).display === "contents");
-    const fresh = others.filter((x) => !below.has(x));
-    if (fresh.length) {
-      if (!V2) return "covered";
-      // Chromium will tell whether it is over us, a moment later.
-      fresh.forEach((x) => below.add(x));
-      newcomer = now();
-    }
+    const eyes = inSight(list ? list.querySelector(".head") : part, 0, now());
+    const deep = !V2 || eyes === "unseen" || now() - lastBlink < BLINK_MS;
+    const others = topLayer(deep).filter((x) => x.checkVisibility() || getComputedStyle(x).display === "contents");
+    for (const x of below) if (!x.matches(TOP)) below.delete(x);
+    if (others.some((x) => !below.has(x))) return "new";
     const r = part.getBoundingClientRect();
     const spot = [r.left, r.top, r.width].map(Math.round).join();
     if (spot !== lastSpot) seenSince = 0;
@@ -377,51 +382,57 @@
       [right - edge, bottom - edge], [(r.left + right) / 2, (r.top + bottom) / 2]]) {
       if (x >= 0 && y >= 0 && !hitsUs(x, y)) return "covered";
     }
-    if (!V2 && (filteredAway() || !others.every(isUnder))) return "covered";
-    return inSight(list ? list.querySelector(".head") : part, 0);
+    if (!V2 && filteredAway()) return "covered";
+    if (deep && !others.every(isUnder)) return "new";
+    return eyes;
   }
 
+  // "", "early", "covered", or "wait": in sight until just now, and we are
+  // over what came; the observers have not noticed yet.
   function look() {
     const t = now();
-    const gap = t - lastLook;
-    if (gap > GAP_MS) seenSince = 0;
+    if (t - lastLook > GAP_MS) seenSince = 0;
     lastLook = t;
-    const why = trouble();
+    let why = trouble();
     const since = seenSince;
-    if (why) seenSince = 0;
-    else seenSince = seenSince || t;
-    if (why === "covered") {
-      raise();
-      // A message of the site came just now, and we are over it again: a
-      // blink, once a second at most. Chromium needs a moment to see that
-      // (it also counts the unseen backdrop of any popover as over us).
-      if (since && gap < 100 && t - lastBlink > 1000) lastBlink = t;
-      if (since && t - lastBlink < BLINK_MS) {
-        seenSince = since;
-        return V2 ? "early" : why;
+    if (why === "new") {
+      why = "covered";
+      if (raise() && since && t - lastBlink > 1000) {
+        lastBlink = t;
+        why = "wait";
       }
+    } else if (why === "unseen" && since && t - lastBlink < BLINK_MS) {
+      why = "wait";
+    } else if (why === "unseen" || why === "covered") {
+      why = "covered";
+      raise();
     }
+    seenSince = why === "wait" ? since : why ? 0 : since || t;
     return why;
   }
 
-  // What the browser's observers say of one part.
-  function inSight(part, ms) {
+  // What the browser's observers say of one part: at the time `at`, was it in
+  // sight for `ms`?
+  function inSight(part, ms, at) {
     let why = "";
     for (const { state } of observers) {
       const s = state.get(part);
-      if (s && !s.ok) return "covered";
-      if (!s || now() - s.since < ms) why = "early";
+      if (s && !s.ok) return "unseen";
+      if (!s || at - s.since < ms) why = "early";
     }
     return why;
   }
 
-  // For a click (or Enter) on one of our parts.
-  function sightOf(part, event, ms) {
+  // For a click (or Enter), made at the time `at`, on one of our parts.
+  function sightOf(part, event, ms, at) {
     if (!host || !part.isConnected) return "covered";
     const why = look();
     if (why) return why;
     if (event && event.detail > 0 && !hitsUs(event.clientX, event.clientY)) return "covered";
-    return now() - seenSince < ms || now() - newcomer < 200 ? "early" : inSight(part, ms);
+    if (at - seenSince < ms) return "early";
+    const eyes = inSight(part, ms, at);
+    if (eyes !== "unseen") return eyes;
+    return now() - lastBlink < BLINK_MS ? "wait" : "covered";
   }
 
   function unwatch() {
@@ -444,11 +455,12 @@
             e.intersectionRect.left <= e.boundingClientRect.left + 2 && (!V2 || e.isVisible);
           const s = state.get(e.target);
           const t = now();
-          if (!s) state.set(e.target, { ok, since: t, was: 0, blink: -1000 });
+          if (!s) state.set(e.target, { ok, since: t, was: 0 });
           else if (s.ok && !ok) Object.assign(s, { ok, since: t, was: s.since });
           else if (!s.ok && ok) {
-            const blink = s.was && t - s.since < BLINK_MS && t - s.blink > 1000;
-            Object.assign(s, { ok, since: blink ? s.was : t, blink: blink ? t : s.blink });
+            // Only because of a message that we went over (look).
+            const blink = s.was && seenSince && lastBlink > s.since - GAP_MS && t - lastBlink < BLINK_MS;
+            Object.assign(s, { ok, since: blink ? s.was : t });
           }
         }
       }, Object.assign({ threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] },
@@ -514,11 +526,11 @@
       // been there long enough.
       waiting = true;
       const end = now() + 1500;
-      let why = sightOf(icon, e, ICON_MS);
-      while (why === "early" && now() < end) {
+      let why = sightOf(icon, e, ICON_MS, now());
+      while ((why === "early" || why === "wait") && now() < end) {
         await new Promise((r) => setTimeout(r, 30));
         if (!icon.isConnected) return;
-        why = sightOf(icon, null, ICON_MS);
+        why = sightOf(icon, null, ICON_MS, now());
       }
       waiting = false;
       if (why) refuse();
@@ -572,6 +584,7 @@
       return;
     }
     let first = null;
+    let picked = false;
     for (const entry of entries) {
       const row = document.createElement("button");
       row.className = "row";
@@ -584,13 +597,22 @@
       sub.textContent = forCode ? "2FA code — asks your master password"
         : [entry.username, entry.vault].filter(Boolean).join(" · ");
       row.append(name, sub);
-      row.addEventListener("click", (e) => {
+      row.addEventListener("click", async (e) => {
         e.preventDefault();
         e.stopPropagation();
         // A real click or Enter on a list the user has seen.
-        if (!e.isTrusted || !visible(field)) return;
-        const why = sightOf(row, e, LIST_MS);
-        if (why === "early") list.querySelector(".head").textContent = "Too quick: look at the list, then pick again.";
+        if (!e.isTrusted || picked || !visible(field)) return;
+        // It counts for what was in sight up to the click, not after it.
+        picked = true;
+        const at = now();
+        let why = sightOf(row, e, LIST_MS, at);
+        while (why === "wait" && now() - at < 1000) {
+          await new Promise((r) => setTimeout(r, 30));
+          if (!row.isConnected) return;
+          why = sightOf(row, null, LIST_MS, at);
+        }
+        picked = false;
+        if (why === "early" || why === "wait") list.querySelector(".head").textContent = "Too quick: look at the list, then pick again.";
         else if (why) refuse();
         else pick(field, entry, forCode);
       });

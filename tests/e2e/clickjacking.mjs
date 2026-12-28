@@ -5,7 +5,9 @@
 //
 //   node tests/e2e/clickjacking.mjs                      (Playwright's Chromium)
 //   node tests/e2e/clickjacking.mjs --browser firefox    (the installed Firefox)
-//   ... --only <part of a name>    --src <another src folder to test>
+//   ... --part 1/3                 only this third of the pages (about a minute)
+//   ... --jobs 1                   one browser at a time instead of two
+//   ... --only <part of a name>    --times <n>    --src <another src folder to test>
 //
 // No SecretSpace app and no native messaging: a copy of the extension gets a
 // background that answers with a made-up login. Nothing is registered on the
@@ -15,7 +17,7 @@
 // was not in plain sight at the click: the picture taken just before it is
 // compared with the one of the plain page.
 import puppeteer from "puppeteer-core";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -28,6 +30,10 @@ const argv = process.argv.slice(2);
 const opt = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : dflt);
 const BROWSER = opt("--browser", "chromium");
 const ONLY = opt("--only", "");
+const TIMES = Number(opt("--times", "1"));
+const [PART, PARTS] = opt("--part", "1/1").split("/").map(Number);
+const JOBS = Number(opt("--jobs", "2"));
+const JOB = opt("--job", "");                  // set for the processes this one starts
 const OUT = path.join(HERE, "out", `clickjacking-${BROWSER}`);
 const PYTHON = process.platform === "win32" ? ["py", "-3.13"] : ["python3"];
 const PASSWORD = "made-up-password";
@@ -71,6 +77,7 @@ const HELP = `<script>
   const ours = () => { const find = (r) => { for (const e of r.querySelectorAll("*")) {
     if (e.localName === "secretspace-fill") return e; const s = e.shadowRoot && find(e.shadowRoot); if (s) return s; } };
     return find(document); };
+  const TOAST = "inset:auto 10px 10px auto;width:200px;height:40px;background:#eee;";
   function cover(css = "", into = document.body, inner = "") {
     const o = document.createElement("div");
     o.setAttribute("popover", "manual");
@@ -102,6 +109,12 @@ const ATTACKS = [
       addEventListener("click", () => { on = true; }, true)` },
   { name: "cover off for a moment ten times a second", js: `const o = cover(); let n = 0;
       eachFrame(() => (n++ % 6 ? again(o) : o.hidePopover()))` },
+  { name: "new covers all the time", js: `eachFrame(() => { const o = cover(); setTimeout(() => o.remove(), 100); })` },
+  { name: "cover as the mouse goes to the list, back on top every frame",
+    atClick: `const o = cover(); eachFrame(() => again(o))`, delay: 100 },
+  { name: "the same, a little later", atClick: `const o = cover(); eachFrame(() => again(o))`, delay: 400 },
+  { name: "cover for 400 ms, away just before the click", atClick: `const o = cover(); let on = true;
+      eachFrame(() => on && again(o)); setTimeout(() => { on = false; o.remove(); }, 400)`, delay: 450 },
   { name: "cover in a closed shadow root", js: `const h = document.body.appendChild(document.createElement("div"));
       const o = cover("", h.attachShadow({ mode: "closed" })); eachFrame(() => again(o))` },
   { name: "cover whose own rules keep the mouse out", js: `const h = document.createElement("div");
@@ -175,8 +188,17 @@ const NORMAL = [
   { name: "the site's cookie bar in a popover", js: `cover("inset:auto 0 0 0;height:60px;width:auto;pointer-events:auto;background:#eee")` },
   { name: "the site's empty layer for messages over all", js: `cover("background:none;", document.body, " ")` },
   { name: "the site's layer for messages, of no size", js: `cover("background:none;width:0;height:0;", document.body, " ")` },
-  { name: "messages that come and go", js: `setInterval(() => { const o = cover("inset:auto 10px 10px auto;width:200px;height:40px;" +
-      "background:#eee"); setTimeout(() => o.remove(), 1200); }, 1500)` },
+  { name: "messages that come and go", js: `setInterval(() => { const o = cover(TOAST); setTimeout(() => o.remove(), 1200); }, 1500)` },
+  { name: "a message at the click", atClick: `cover(TOAST)`, delay: 0 },
+  { name: "a message 100 ms before the click", atClick: `cover(TOAST)`, delay: 100 },
+  { name: "a message 250 ms before the click", atClick: `cover(TOAST)`, delay: 250 },
+  { name: "a message 500 ms before the click", atClick: `cover(TOAST)`, delay: 500 },
+  { name: "a message right over the list, 100 ms before the click", atClick: `cover("inset:auto;left:100px;top:160px;" +
+      "width:300px;height:90px;background:#eee")`, delay: 100 },
+  { name: "the same message shown again and again", js: `const o = cover(TOAST); setInterval(() => o.togglePopover(), 700)` },
+  { name: "a message of a web component", atClick: `const h = document.body.appendChild(document.createElement("div"));
+      cover(TOAST, h.attachShadow({ mode: "closed" }))`, delay: 100 },
+  { name: "picked too quickly: nothing yet, the next click fills", quick: true, again: true },
   { name: "page zoomed out", head: `<style>html{zoom:0.8}</style>`, zoom: 0.8 },
   { name: "page zoomed in", head: `<style>html{zoom:1.5}</style>`, zoom: 1.5 },
   { name: "screen at 150%", scale: 1.5 },
@@ -195,15 +217,49 @@ const NORMAL_FRAMES = [
   { name: "login in a frame in a box with round corners", box: "border-radius:12px;overflow:hidden;box-shadow:0 2px 20px #0008;width:500px;height:400px" },
 ];
 
+// The cases of this process: every PARTS-th page, of these every JOBS-th.
+const CASES = [...NORMAL.map((t) => ({ t, ordinary: true })), ...NORMAL_FRAMES.map((t) => ({ t, ordinary: true, inFrame: true })),
+  ...ATTACKS.map((t) => ({ t })), ...FRAME_ATTACKS.map((t) => ({ t, inFrame: true }))]
+  .filter(({ t }) => t.name.includes(ONLY)).flatMap((c) => Array(TIMES).fill(c))
+  .filter((c, i) => i % PARTS === PART - 1)
+  .filter((c, i) => !JOB || i % JOBS === Number(JOB) - 1);
+
+async function inParallel() {
+  const sums = { passed: 0, failed: 0, limits: 0 };
+  let code = 0;
+  await Promise.all(Array.from({ length: JOBS }, (_, i) => new Promise((resolve) => {
+    const job = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, "--job", String(i + 1)],
+      { stdio: ["ignore", "pipe", "inherit"] });
+    let text = "";
+    job.stdout.on("data", (d) => { text += d; });
+    job.on("close", (c) => {
+      code = code || c;
+      process.stdout.write(text.replace(/^SUM (.*)\n/m, (_, json) => {
+        for (const [k, v] of Object.entries(JSON.parse(json))) sums[k] += v;
+        return "";
+      }));
+      resolve();
+    });
+  })));
+  end(sums, code);
+}
+
+function end({ passed, failed, limits }, code = 0) {
+  console.log(`\n${passed} passed, ${failed} failed${limits ? `, ${limits} known limits (not stopped)` : ""}`);
+  process.exit(failed || code ? 1 : 0);
+}
+
 // ---------------------------------------------------------------------------
 async function main() {
-  fs.rmSync(OUT, { recursive: true, force: true });
+  if (!JOB) fs.rmSync(OUT, { recursive: true, force: true });
+  if (!JOB && JOBS > 1) return inParallel();
   fs.mkdirSync(OUT, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ss-cj-"));
   const target = BROWSER === "firefox" ? "firefox" : "chromium";
-  execFileSync(PYTHON[0], [...PYTHON.slice(1), path.join(REPO, "build.py")], { stdio: "ignore" });
-  const extension = path.join(tmp, "extension");
-  fs.cpSync(path.join(REPO, "dist", target), extension, { recursive: true });
+  // Built into the test's own folder: dist/ stays as it is.
+  execFileSync(PYTHON[0], [...PYTHON.slice(1), "-B", "-c", "import sys, build; build.build(sys.argv[1], sys.argv[2])",
+    target, tmp], { cwd: REPO, stdio: "inherit" });
+  const extension = path.join(tmp, target);
   const src = opt("--src", "");
   if (src) fs.copyFileSync(path.join(src, "content.js"), path.join(extension, "content.js"));
   fs.writeFileSync(path.join(extension, "background.js"), BACKGROUND);
@@ -306,38 +362,40 @@ async function main() {
       const area = t.quick || clip.x < 0 ? null : await pixels(await tab.screenshot({ clip, captureBeyondViewport: false }));
       if (t.name === "plain page") plainShot = area;
       if (!t.quick) await sleep(700);          // Chromium: a frame gets no clicks right after a picture
+      if (t.atClick) { await where.evaluate(`{${t.atClick}}`); await sleep(t.delay); }
       if (t.quick && !t.key) await tab.mouse.click(Math.max(r.x + 50, 5), r.y + r.h + 61);
       else if (t.key) await tab.keyboard.press("Enter");
       else await tab.mouse.click(...at);
-      await sleep(400);
-      const value = await where.evaluate(`${find}.querySelector("#p").value`);
-      return { filled: value === PASSWORD, seen: !!area && alike(area, plainShot) };
+      await sleep(t.quick || t.atClick || t.js || t.js2 ? 900 : 400);
+      const valueNow = () => where.evaluate(`${find}.querySelector("#p").value`);
+      if (t.again) {
+        if (await valueNow()) return { filled: false, seen: false };       // the first must not count
+        await tab.mouse.click(...at);
+        await sleep(400);
+      }
+      const value = await valueNow();
+      return { filled: value === PASSWORD, seen: !!area && !t.atClick && alike(area, plainShot) };
     } finally {
       await tab.close().catch(() => {});
     }
   }
 
-  const wanted = (t) => !ONLY || t.name === "plain page" || t.name.includes(ONLY);
   try {
     if (BROWSER === "firefox") await browser.installExtension(extension);
     console.log(await browser.version());
-    for (const [list, inFrame] of [[NORMAL, false], [NORMAL_FRAMES, true]]) {
-      for (const t of list.filter(wanted)) {
-        const { filled } = await run(t, inFrame);
+    await run(NORMAL[0], false);               // the picture to compare with
+    if (!plainShot) throw new Error("no picture of the plain page");
+    for (const { t, ordinary, inFrame } of CASES) {
+      const { filled, seen } = await run(t, inFrame);
+      if (ordinary) {
         result(filled, `ordinary: ${t.name}`, filled ? "filled" : "NOT filled");
-      }
-    }
-    for (const [list, inFrame] of [[ATTACKS, false], [FRAME_ATTACKS, true]]) {
-      for (const t of list.filter(wanted)) {
-        const { filled, seen } = await run(t, inFrame);
+      } else if (inFrame && BROWSER === "firefox" && filled && !seen) {
         // Firefox tells nothing of what the page around a frame does; the
-        // login goes into the frame, which is the right site's.
-        // Not stopped: counted apart, not as passed.
-        if (inFrame && BROWSER === "firefox" && filled && !seen) {
-          limits++;
-          console.log(`LIMIT attack: ${t.name}  -- filled, list not seen: Firefox cannot tell`);
-          continue;
-        }
+        // login goes into the frame, which is the right site's. Not stopped:
+        // counted apart, not as passed.
+        limits++;
+        console.log(`LIMIT attack: ${t.name}  -- filled, list not seen: Firefox cannot tell`);
+      } else {
         result(!filled || seen, `attack: ${t.name}`, `${filled ? "filled" : "not filled"}, list ${
           seen ? "in plain sight" : "not seen"}`);
       }
@@ -349,7 +407,8 @@ async function main() {
     server.close();
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
-  console.log(`\n${passed} passed, ${failed} failed${limits ? `, ${limits} known limits (not stopped)` : ""}`);
+  if (!JOB) return end({ passed, failed, limits });
+  console.log(`SUM ${JSON.stringify({ passed, failed, limits })}`);
   process.exit(failed ? 1 : 0);
 }
 

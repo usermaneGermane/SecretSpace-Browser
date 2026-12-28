@@ -6,12 +6,12 @@
 //
 //   node tests/e2e/run-firefox.mjs --client E:\CLAUDE\SecretSpace-Client-Windows
 //
-// Windows: the helper is registered where Firefox looks for it,
-// HKCU\Software\Mozilla\NativeMessagingHosts\<name> (what the installer
-// writes). That key is read before the test and put back as it was after
-// it. Linux: the test's own HOME, so ~/.mozilla/native-messaging-hosts is
-// the test's. Screenshots go to tests/e2e/out/firefox-*.png.
+// Windows: the helper is reached over a local bridge (bridge.mjs), so nothing
+// is written to the registry, where an installed SecretSpace has its entry.
+// Linux: the test's own HOME, so ~/.mozilla/native-messaging-hosts is the
+// test's. Screenshots go to tests/e2e/out/firefox-*.png.
 import puppeteer from "puppeteer-core";
+import { bridgeTo } from "./bridge.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHmac, createHash, randomUUID } from "node:crypto";
@@ -26,8 +26,6 @@ const REPO = path.resolve(HERE, "..", "..");
 const OUT = path.join(HERE, "out");
 const HOST = "io.github.usermanegermane.secretspace";
 const GECKO_ID = "secretspace@usermanegermane.github.io";
-const REG_PARENT = "HKCU\\Software\\Mozilla\\NativeMessagingHosts";
-const REG_KEY = `${REG_PARENT}\\${HOST}`;
 
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -78,17 +76,6 @@ async function until(what, test, ms = 20000) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-// The registry key as it was, to put it back.
-function regRead(key) {
-  try {
-    const out = execFileSync("reg", ["query", key, "/ve"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const m = out.match(/REG_SZ\s+(.*)/);
-    return { exists: true, value: m ? m[1].trim() : "" };
-  } catch (e) {
-    return { exists: false, value: null };
-  }
-}
-
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ss-e2e-ff-"));
@@ -101,12 +88,12 @@ async function main() {
   let lab;
   let server;
   let browser;
-  let regBefore = null;
-  let parentBefore = null;
   const env = Object.assign({}, process.env);
   try {
-    execFileSync(PYTHON, [...PYARGS, path.join(REPO, "build.py")], { stdio: "ignore" });
-    const extension = path.join(REPO, "dist", "firefox");
+    // The extension, built into the test's own folder: dist/ stays as it is.
+    execFileSync(PYTHON, [...PYARGS, "-B", "-c", "import sys, build; build.build(sys.argv[1], sys.argv[2])",
+      "firefox", tmp], { cwd: REPO, stdio: "ignore" });
+    const extension = path.join(tmp, "firefox");
 
     lab = spawn(PYTHON, [...PYARGS, path.join(HERE, "lab_door.py"), "--client",
       path.join(CLIENT, "sourceFiles"), "--data", tmp, "--events", events, "--control", control],
@@ -121,14 +108,7 @@ async function main() {
 
     // The helper, where Firefox looks.
     if (process.platform === "win32") {
-      regBefore = regRead(REG_KEY);
-      parentBefore = (() => {
-        try { execFileSync("reg", ["query", REG_PARENT], { stdio: "ignore" }); return true; } catch (e) { return false; }
-      })();
-      console.log(`registry before: ${REG_KEY} ${regBefore.exists ? "= " + regBefore.value : "absent"}` +
-        ` (parent ${parentBefore ? "present" : "absent"})`);
-      execFileSync("reg", ["add", REG_KEY, "/ve", "/t", "REG_SZ", "/d", ready.firefox_manifest, "/f"],
-        { stdio: "ignore" });
+      await bridgeTo(ready.firefox_manifest, [ready.firefox_manifest, GECKO_ID], extension);
     } else {
       env.HOME = path.join(tmp, "home");
       const hosts = path.join(env.HOME, ".mozilla", "native-messaging-hosts");
@@ -318,22 +298,6 @@ async function main() {
       lab.stdin.end();
       await sleep(500);
       lab.kill();
-    }
-    if (process.platform === "win32" && regBefore) {
-      try {
-        if (regBefore.exists) {
-          execFileSync("reg", ["add", REG_KEY, "/ve", "/t", "REG_SZ", "/d", regBefore.value, "/f"],
-            { stdio: "ignore" });
-        } else {
-          execFileSync("reg", ["delete", parentBefore ? REG_KEY : REG_PARENT, "/f"], { stdio: "ignore" });
-        }
-      } catch (e) {
-        check("the registry was put back", false, String(e));
-      }
-      const after = regRead(REG_KEY);
-      check("the registry key is as it was before",
-        after.exists === regBefore.exists && after.value === regBefore.value,
-        after.exists ? `= ${after.value}` : "absent");
     }
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   }
