@@ -63,6 +63,8 @@ function totp(secret, at = Date.now()) {
   return out;
 }
 
+// The list counts a click or Enter only once it was in sight for half a second.
+const LOOK_MS = 700;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha12 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 
@@ -221,6 +223,7 @@ async function main() {
     await clickIcon("#username");
     await until("the list of logins", listShown, 30000);
     await page.screenshot({ path: path.join(OUT, "firefox-bank-list.png") });
+    await sleep(LOOK_MS);
     await page.keyboard.press("Enter");
     await until("the fill", async () => (await values())[1] !== "", 20000);
     const [user, pass, trap] = await values();
@@ -252,6 +255,7 @@ async function main() {
       await page.evaluate(() => { document.getElementById("otp").value = ""; });
       await clickIcon("#otp");
       await until("the 2FA list", listShown, 30000);
+      await sleep(LOOK_MS);
       await page.keyboard.press("Enter");
       await until("the code", async () => (await otpValue()) !== "", 30000);
       const code = await otpValue();
@@ -263,6 +267,7 @@ async function main() {
     await page.evaluate(() => { document.getElementById("otp").value = ""; });
     await clickIcon("#otp");
     await until("the 2FA list", listShown, 30000);
+    await sleep(LOOK_MS);
     await page.keyboard.press("Enter");
     await until("the third ask", () => passwordAsks().length === 3, 30000);
     await sleep(1500);

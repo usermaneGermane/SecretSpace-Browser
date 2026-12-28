@@ -11,6 +11,7 @@
     "lint:firefox": "web-ext lint --source-dir dist/firefox",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:firefox": "node tests/e2e/run-firefox.mjs",
+    "e2e:clickjacking": "node tests/e2e/clickjacking.mjs",
     "screenshots": "node tests/e2e/screenshots.mjs"
   },
   "devDependencies": {

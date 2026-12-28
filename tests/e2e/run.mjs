@@ -77,6 +77,8 @@ function totp(secret, at = Date.now()) {
   return out;                                 // now, and the step before
 }
 
+// The list counts a click or Enter only once it was in sight for half a second.
+const LOOK_MS = 700;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function until(what, test, ms = 20000) {
@@ -208,6 +210,7 @@ async function main() {
     await clickIcon(page, "#username");
     await until("the list of logins", () => listShown(page));
     await page.screenshot({ path: path.join(OUT, "bank-list.png") });
+    await sleep(LOOK_MS);
     await page.keyboard.press("Enter");
     await until("the fill", async () => (await values())[1] !== "");
     const [user, pass, trap] = await values();
@@ -254,6 +257,7 @@ async function main() {
       await page.evaluate(() => { document.getElementById("otp").value = ""; });
       await clickIcon(page, "#otp");
       await until("the 2FA list", () => listShown(page));
+      await sleep(LOOK_MS);
       await page.keyboard.press("Enter");
       await until("the code", async () => (await otpValue()) !== "");
       const code = await otpValue();
@@ -266,6 +270,7 @@ async function main() {
     await page.evaluate(() => { document.getElementById("otp").value = ""; });
     await clickIcon(page, "#otp");
     await until("the 2FA list", () => listShown(page));
+    await sleep(LOOK_MS);
     await page.keyboard.press("Enter");
     await until("the third ask", () => passwordAsks().length === 3);
     await sleep(1500);

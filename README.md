@@ -117,9 +117,22 @@ page -- content.js (the icon, the list, the fill)
   rules, `site_match.py`): the same host or one a subdomain of the other,
   `www.` ignored; `http://` pages only for `http://` entries; a frame of
   another site by its own address.
-- The icon and its list live in a closed shadow root in the top layer; a
-  click counts only if it is a real one (`isTrusted`) on an element that is
-  visible and not covered or made see-through by the page.
+- The icon and its list live in a closed shadow root in the top layer. A
+  click, or Enter, counts only if it is a real one (`isTrusted`) on a part
+  that was in plain sight, in the same place, before it: the icon for 0.2
+  seconds, a login of the list for half a second.
+- **Clickjacking.** A page can lay something of its own over the list that
+  lets clicks through. So the extension keeps itself last in the browser's top
+  layer and, while the icon or list is shown, checks at irregular times that
+  nothing is over it. Chrome, Edge and Brave report that themselves, for the
+  page around a frame too (`IntersectionObserver` with `trackVisibility`). In
+  Firefox the extension looks up every open popover, modal dialog and
+  full-screen element, also in closed shadow trees, and proves by hit tests
+  that it is under the list. If in doubt nothing is filled, and a note says so
+  and points to the toolbar button, whose window a page cannot reach.
+  Limits: in Firefox a page around a frame can cover or fade that frame
+  unnoticed (the login still goes only to the frame's own site); and no check
+  stops a page from talking the user into picking a login they can see.
 - **Save and update.** When the user sends a login form (a real submit,
   click or Enter; visible fields only), the content script hands the
   username and password, or the current and new password of a change form,
@@ -198,6 +211,7 @@ npm run test:build           # the store build is the chromium one without "key"
 npm run lint:firefox         # web-ext lint of dist/firefox
 node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
 node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>
+npm run e2e:clickjacking                        # no app needed; -- --browser firefox
 npm run screenshots -- <output folder> --client <path to SecretSpace-Client-Windows>
 ```
 
@@ -235,6 +249,14 @@ npm run screenshots -- <output folder> --client <path to SecretSpace-Client-Wind
   `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` lets WebDriver open the extension's own
   page (the toolbar window) in a tab. Plus `web-ext lint` (0 errors, 0
   warnings).
+- **Clickjacking** (`tests/e2e/clickjacking.mjs`, `npm run e2e:clickjacking`,
+  with `-- --browser firefox` for the installed Firefox): the built extension
+  with a stand-in background that answers with a made-up login, so it needs no
+  SecretSpace app and registers nothing on the PC. Pages that cover, hide,
+  fade, move or shrink the icon and list must not get the password unless the
+  list was in plain sight at the click (a screenshot is compared); ordinary
+  pages (sticky headers, the site's own dialogs and messages, zoom, scrolling,
+  frames, 20,000 elements) must still be filled.
 - **Store screenshots** (`tests/e2e/screenshots.mjs`, `npm run screenshots
   -- <folder>`, default `dist/screenshots`): the same headless setup with
   made-up logins (`lab_door.py --demo`) and demo pages on `bank.example` and
