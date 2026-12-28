@@ -7,12 +7,12 @@
 //
 //   node tests/e2e/run.mjs --client E:\CLAUDE\SecretSpace-Client-Windows
 //
-// The helper is registered for Chrome for Testing only (Windows:
-// HKCU\Software\Chromium\NativeMessagingHosts\<name>, which this build
-// reads (only Chromium builds do; branded Chrome reads Google\Chrome); Linux:
-// the test profile's own NativeMessagingHosts folder) and removed again.
+// Windows: the helper is reached over a local bridge (bridge.mjs), so nothing
+// is written to the registry, where an installed SecretSpace has its entry.
+// Linux: the test profile's own NativeMessagingHosts folder.
 // Screenshots go to tests/e2e/out/.
 import { chromium } from "playwright-core";
+import { bridgeTo } from "./bridge.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHmac, createHash } from "node:crypto";
@@ -27,8 +27,6 @@ const REPO = path.resolve(HERE, "..", "..");
 const OUT = path.join(HERE, "out");
 const HOST = "io.github.usermanegermane.secretspace";
 const EXPECTED_ID = "jkeciohlhokpbbenpjfkdliecelbapfm";
-const REG_KEY = `HKCU\\Software\\Chromium\\NativeMessagingHosts\\${HOST}`;
-const REG_PARENT = "HKCU\\Software\\Chromium\\NativeMessagingHosts";
 
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -77,6 +75,8 @@ function totp(secret, at = Date.now()) {
   return out;                                 // now, and the step before
 }
 
+// The list counts a click or Enter only once it was in sight for half a second.
+const LOOK_MS = 700;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function until(what, test, ms = 20000) {
@@ -102,12 +102,11 @@ async function main() {
   let lab;
   let server;
   let context;
-  let registered = false;
-  let createdParent = false;
   try {
-    // The extension, built.
-    execFileSync(PYTHON, [...PYARGS, path.join(REPO, "build.py")], { stdio: "ignore" });
-    const extension = path.join(REPO, "dist", "chromium");
+    // The extension, built into the test's own folder: dist/ stays as it is.
+    execFileSync(PYTHON, [...PYARGS, "-B", "-c", "import sys, build; build.build(sys.argv[1], sys.argv[2])",
+      "chromium", tmp], { cwd: REPO, stdio: "ignore" });
+    const extension = path.join(tmp, "chromium");
 
     // The test SecretSpace.
     lab = spawn(PYTHON, [...PYARGS, path.join(HERE, "lab_door.py"), "--client",
@@ -125,14 +124,7 @@ async function main() {
     const profile = path.join(tmp, "profile");
     fs.mkdirSync(profile);
     if (process.platform === "win32") {
-      try {
-        execFileSync("reg", ["query", REG_PARENT], { stdio: "ignore" });
-      } catch (e) {
-        createdParent = true;
-      }
-      execFileSync("reg", ["add", REG_KEY, "/ve", "/t", "REG_SZ", "/d", ready.manifest, "/f"],
-        { stdio: "ignore" });
-      registered = true;
+      await bridgeTo(ready.manifest, [`chrome-extension://${EXPECTED_ID}/`], extension);
     } else {
       const hosts = path.join(profile, "NativeMessagingHosts");
       fs.mkdirSync(hosts);
@@ -208,6 +200,7 @@ async function main() {
     await clickIcon(page, "#username");
     await until("the list of logins", () => listShown(page));
     await page.screenshot({ path: path.join(OUT, "bank-list.png") });
+    await sleep(LOOK_MS);
     await page.keyboard.press("Enter");
     await until("the fill", async () => (await values())[1] !== "");
     const [user, pass, trap] = await values();
@@ -254,6 +247,7 @@ async function main() {
       await page.evaluate(() => { document.getElementById("otp").value = ""; });
       await clickIcon(page, "#otp");
       await until("the 2FA list", () => listShown(page));
+      await sleep(LOOK_MS);
       await page.keyboard.press("Enter");
       await until("the code", async () => (await otpValue()) !== "");
       const code = await otpValue();
@@ -266,6 +260,7 @@ async function main() {
     await page.evaluate(() => { document.getElementById("otp").value = ""; });
     await clickIcon(page, "#otp");
     await until("the 2FA list", () => listShown(page));
+    await sleep(LOOK_MS);
     await page.keyboard.press("Enter");
     await until("the third ask", () => passwordAsks().length === 3);
     await sleep(1500);
@@ -421,13 +416,6 @@ async function main() {
       lab.stdin.end();
       await sleep(500);
       lab.kill();
-    }
-    if (registered) {
-      try {
-        execFileSync("reg", ["delete", createdParent ? REG_PARENT : REG_KEY, "/f"], { stdio: "ignore" });
-      } catch (e) {
-        check("the test registration was removed", false, String(e));
-      }
     }
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   }

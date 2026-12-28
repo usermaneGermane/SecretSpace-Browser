@@ -117,9 +117,26 @@ page -- content.js (the icon, the list, the fill)
   rules, `site_match.py`): the same host or one a subdomain of the other,
   `www.` ignored; `http://` pages only for `http://` entries; a frame of
   another site by its own address.
-- The icon and its list live in a closed shadow root in the top layer; a
-  click counts only if it is a real one (`isTrusted`) on an element that is
-  visible and not covered or made see-through by the page.
+- The icon and its list live in a closed shadow root in the top layer. A
+  click, or Enter, counts only if it is a real one (`isTrusted`) on a part
+  that was in plain sight, in the same place, before it: the icon for 0.2
+  seconds, a login of the list for half a second.
+- **Clickjacking.** A page can lay something of its own over the list that
+  lets clicks through. So the extension keeps itself last in the browser's top
+  layer and, while the icon or list is shown, checks at irregular times that
+  nothing is over it. Chrome, Edge and Brave report that themselves, for the
+  page around a frame too (`IntersectionObserver` with `trackVisibility`). In
+  Firefox the extension looks up every open popover, modal dialog and
+  full-screen element, also in closed shadow trees, and proves by hit tests
+  that it is under the list. A site's own message (a toast) that comes at
+  that moment does not get in the way: the list goes over it, and the click
+  counts once it is proven to stay there. A pick that comes too soon fills
+  nothing; the list says "pick again", and the next click fills. If in doubt
+  nothing is filled, and a note says so and points to the toolbar button,
+  whose window a page cannot reach.
+  Limits: in Firefox a page around a frame can cover or fade that frame
+  unnoticed (the login still goes only to the frame's own site); and no check
+  stops a page from talking the user into picking a login they can see.
 - **Save and update.** When the user sends a login form (a real submit,
   click or Enter; visible fields only), the content script hands the
   username and password, or the current and new password of a change form,
@@ -198,6 +215,7 @@ npm run test:build           # the store build is the chromium one without "key"
 npm run lint:firefox         # web-ext lint of dist/firefox
 node tests/e2e/run.mjs --client <path to SecretSpace-Client-Windows>
 node tests/e2e/run-firefox.mjs --client <path to SecretSpace-Client-Windows>
+npm run e2e:clickjacking                        # no app needed; -- --browser firefox
 npm run screenshots -- <output folder> --client <path to SecretSpace-Client-Windows>
 ```
 
@@ -216,25 +234,33 @@ npm run screenshots -- <output folder> --client <path to SecretSpace-Client-Wind
   login offered (badge, the popup's Save), saved in the vault the app's
   window picked, with its change-log line and no value in it; a known
   username with a new password and a password change form offered as an
-  update of the right entry; another site's change never an update. The
-  helper is registered for that browser only (Windows:
-  `HKCU\Software\Chromium\NativeMessagingHosts\…`, which only Chromium
-  builds read; removed again) and screenshots go to `tests/e2e/out/`.
+  update of the right entry; another site's change never an update. On
+  Windows the helper is reached over a local bridge (`bridge.mjs`), so the
+  registry entry of an installed SecretSpace is never touched; screenshots go to `tests/e2e/out/`.
 - **Firefox end to end** (`tests/e2e/run-firefox.mjs`,
   `npm run e2e:firefox -- --client <path>`): the installed Firefox, headless,
   in a throwaway profile, driven over WebDriver BiDi by puppeteer-core
-  (Playwright's Firefox cannot load add-ons); `dist/firefox` installed as a
+  (Playwright's Firefox cannot load add-ons); the extension installed as a
   temporary add-on with a known internal UUID and its host permission
   granted from the start; the same test SecretSpace and helper. It checks
   the pairing code, the icon filling the right site and not a hidden field,
   nothing for another site, the master password for every 2FA code (a wrong
   one refused), and a new login offered in the toolbar window and saved
-  into the vault the app's window picked. Windows: the helper is registered
-  at `HKCU\Software\Mozilla\NativeMessagingHosts\…` (what the installer
-  writes) for the run; the key is read first and put back as it was.
+  into the vault the app's window picked. Windows: the same bridge, no
+  registry.
   `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` lets WebDriver open the extension's own
   page (the toolbar window) in a tab. Plus `web-ext lint` (0 errors, 0
   warnings).
+- **Clickjacking** (`tests/e2e/clickjacking.mjs`, `npm run e2e:clickjacking`,
+  with `-- --browser firefox` for the installed Firefox): the built extension
+  with a stand-in background that answers with a made-up login, so it needs no
+  SecretSpace app and registers nothing on the PC. Pages that cover, hide,
+  fade, move or shrink the icon and list must not get the password unless the
+  list was in plain sight at the click (a screenshot is compared); ordinary
+  pages (sticky headers, the site's own dialogs and messages, zoom, scrolling,
+  the site's messages at the moment of the click, frames, 20,000 elements)
+  must still be filled. Two browsers run at the same time; `--part 1/3` runs a
+  third of the pages (about a minute).
 - **Store screenshots** (`tests/e2e/screenshots.mjs`, `npm run screenshots
   -- <folder>`, default `dist/screenshots`): the same headless setup with
   made-up logins (`lab_door.py --demo`) and demo pages on `bank.example` and
@@ -243,8 +269,7 @@ npm run screenshots -- <output folder> --client <path to SecretSpace-Client-Wind
   app (1, 2, 3, 4, 6 and 7) at 1280x800, the 440x280 promo tile and the
   128x128 store icon. The toolbar window is the real `popup.html`, opened
   in a tab and laid over the page; only the thin browser frame is drawn (its
-  badge is the one the extension set). The registry key is read first and
-  put back as it was.
+  badge is the one the extension set). The registry is not touched.
 
 ## License
 

@@ -22,10 +22,10 @@
 // 5 and 6 of the list show one beside the browser): lab_door.py answers
 // them by script, nothing opens on the screen.
 //
-// Windows: the helper is registered at
-// HKCU\Software\Chromium\NativeMessagingHosts\<name> for the run; the key
-// is read first and put back exactly as it was (checked at the end).
+// Windows: the helper is reached over a local bridge (bridge.mjs); the
+// registry is not touched.
 import { chromium } from "playwright-core";
+import { bridgeTo } from "./bridge.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import fs from "node:fs";
@@ -39,8 +39,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
 const HOST = "io.github.usermanegermane.secretspace";
 const EXPECTED_ID = "jkeciohlhokpbbenpjfkdliecelbapfm";
-const REG_KEY = `HKCU\\Software\\Chromium\\NativeMessagingHosts\\${HOST}`;
-const REG_PARENT = "HKCU\\Software\\Chromium\\NativeMessagingHosts";
 
 const argv = process.argv.slice(2);
 const WITH_VALUE = ["--client", "--python"];
@@ -87,24 +85,6 @@ async function until(what, test, ms = 20000) {
     await sleep(150);
   }
   throw new Error(`timed out waiting for ${what}`);
-}
-
-// ---------------------------------------------------------------------------
-// The registry: read before, put back after, exactly
-// ---------------------------------------------------------------------------
-function reg(args) {
-  try {
-    return execFileSync("reg", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch (e) {
-    return null;
-  }
-}
-const regTree = () => reg(["query", REG_PARENT, "/s"]);
-function regDefault() {
-  const out = reg(["query", REG_KEY, "/ve"]);
-  if (out === null) return null;
-  const m = out.match(/\(Default\)\s+REG_SZ\s+(.*?)\r?$/m);
-  return m ? m[1] : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -275,11 +255,11 @@ async function main() {
   let server;
   let context;
   let failed = null;
-  const regBefore = process.platform === "win32" ? { tree: regTree(), value: regDefault() } : null;
-  let registered = false;
   try {
-    execFileSync(PYTHON, [...PYARGS, path.join(REPO, "build.py")], { stdio: "ignore" });
-    const extension = path.join(REPO, "dist", "chromium");
+    // The extension, built into the test's own folder: dist/ stays as it is.
+    execFileSync(PYTHON, [...PYARGS, "-B", "-c", "import sys, build; build.build(sys.argv[1], sys.argv[2])",
+      "chromium", tmp], { cwd: REPO, stdio: "ignore" });
+    const extension = path.join(tmp, "chromium");
     fs.mkdirSync(OUT, { recursive: true });
 
     // The test SecretSpace, with the demo logins.
@@ -298,8 +278,7 @@ async function main() {
     const profile = path.join(tmp, "profile");
     fs.mkdirSync(profile);
     if (process.platform === "win32") {
-      execFileSync("reg", ["add", REG_KEY, "/ve", "/t", "REG_SZ", "/d", ready.manifest, "/f"], { stdio: "ignore" });
-      registered = true;
+      await bridgeTo(ready.manifest, [`chrome-extension://${EXPECTED_ID}/`], extension);
     } else {
       const hosts = path.join(profile, "NativeMessagingHosts");
       fs.mkdirSync(hosts);
@@ -489,19 +468,6 @@ async function main() {
       lab.stdin.end();
       await sleep(500);
       lab.kill();
-    }
-    if (registered) {
-      // Exactly as it was: the value back, or the key (or its parent) gone.
-      if (regBefore.value !== null) {
-        execFileSync("reg", ["add", REG_KEY, "/ve", "/t", "REG_SZ", "/d", regBefore.value, "/f"], { stdio: "ignore" });
-      } else {
-        reg(["delete", regBefore.tree === null ? REG_PARENT : REG_KEY, "/f"]);
-      }
-    }
-    if (regBefore) {
-      const same = regTree() === regBefore.tree && regDefault() === regBefore.value;
-      console.log(`${same ? "PASS" : "FAIL"}  the registry is as before (${REG_PARENT})`);
-      if (!same && !failed) failed = new Error("the registry was not put back");
     }
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   }
