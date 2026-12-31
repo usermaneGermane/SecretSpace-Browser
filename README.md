@@ -22,12 +22,12 @@ keys, and syncs only through a server you run yourself, if you want one.
 
 - **Firefox (142 or newer):** [add it from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/secretspace/).
 - **Chrome, Brave:** [add it from the Chrome Web Store](https://chromewebstore.google.com/detail/secretspace/nmgbfjeaalhmapaagdhcfhjodihjmohh).
-- **Edge:** not in its store yet (in review). Download the
-  chromium zip from the [latest release](https://github.com/usermaneGermane/SecretSpace-Browser/releases/latest) and load
-  it by hand: see [Build and load by hand](#build-and-load-by-hand).
+- **Edge:** [add it from Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/eccjkmopnhafabfccclmionmdfmaelec).
 
-It needs SecretSpace for Windows or Linux on the same PC: 5.3.3 or newer for
-the Chrome Web Store version, 5.2.0 or newer for the others.
+It needs SecretSpace for Windows or Linux on the same PC: 5.3.4 or newer for
+the Edge version, 5.3.3 or newer for the Chrome Web Store version, 5.2.0 or
+newer for Firefox. To load it by hand instead, see
+[Build and load by hand](#build-and-load-by-hand).
 
 | SecretSpace app | Repository | How you get it |
 |---|---|---|
@@ -63,7 +63,7 @@ app, through the browser's *native messaging*, and passwords never leave the
 PC.
 
 Status: it fills, saves and updates logins with the desktop apps 5.2.0 or
-newer, and is in the Firefox and Chrome stores; Edge is in review
+newer, and is in the Firefox, Chrome and Edge stores
 ([Stores](#stores)). The design and the owner's decisions:
 `DESIGN-BROWSER.md` beside the SecretSpace projects.
 
@@ -185,10 +185,11 @@ is for the stores only: see [Stores](#stores).
 
 ## Stores
 
-Status: **in [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/secretspace/)**
-and the [Chrome Web Store](https://chromewebstore.google.com/detail/secretspace/nmgbfjeaalhmapaagdhcfhjodihjmohh)
-(also for Brave) since December 2026; submitted to Edge Add-ons, in review.
-Until it is there, load it by hand in Edge as above (*Load unpacked*). Privacy policy (linked from the stores):
+Status: **in [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/secretspace/)**,
+the [Chrome Web Store](https://chromewebstore.google.com/detail/secretspace/nmgbfjeaalhmapaagdhcfhjodihjmohh)
+(also for Brave) and [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/eccjkmopnhafabfccclmionmdfmaelec)
+since December 2026. A store can be a version behind while it reviews a new
+one. Privacy policy (linked from the stores):
 [PRIVACY.md](PRIVACY.md).
 
 - **Chrome Web Store, Edge Add-ons:** `SecretSpace-Browser-<version>-chromium-store.zip`,
